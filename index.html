@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tinykernel — OSPP simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400;1,600&family=IBM+Plex+Mono:wght@400;600;700&family=Schibsted+Grotesk:wght@400;500;600;700;800&family=VT323&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: a playful study-desk toy — warm, hand-made, a little nostalgic, never "dashboard-generic".
+IDEA: a beige 90s computer on a sunny desk; you lean into its screen and the OS inside is a pastel workbook.
+PICTURE: an illustrated desk scene, then every chapter is a working machine (queues, gantt, tables, disks) drawn large.
+COLOUR and TYPE: cream paper, ink-black sidebar, pastel pink / butter / sky / mint fields; Schibsted Grotesk + VT323 for the CRT + Caveat for margin notes.
+LAYOUT: black rail of chapters on the left, a lesson strip on top, the machine in the middle, notes beside it.
+*/
+:root{
+  color-scheme:light;
+  --bg:#F2EBDD;--paper:#FBF7EF;--card:#F5EFE3;--ink:#191816;--ink2:#3a3833;--muted:#7a746a;--line:#E2D8C6;--line2:#d2c6b0;
+  --pink:#F5B8D4;--pinkd:#D8558F;--yellow:#F7DA6A;--yellowd:#B98A06;--blue:#B9CDF4;--blued:#4A6FCC;
+  --mint:#BDE7CF;--mintd:#2E9563;--peach:#F9C9A7;--peachd:#CC6B2C;--lilac:#D9CBF4;--lilacd:#7656C4;--teal:#A9DFE0;--teald:#1E8C93;
+  --red:#E5604F;--radius:22px;
+  --f:"Schibsted Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --hand:"Caveat","Segoe Print","Comic Sans MS",cursive;
+  --crt:"VT323",ui-monospace,monospace;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--f);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2.5px solid var(--blued);outline-offset:2px}
+.hidden{display:none!important}
+
+/* ============ SCENE ============ */
+#scene{position:fixed;inset:0;overflow:hidden;background:#69BCCB;z-index:30;transition:opacity .6s}
+#sceneWrap{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform}
+#sceneSvg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.layer{transition:transform .25s ease-out}
+#scene .hint{position:absolute;left:50%;bottom:26px;max-width:calc(100vw - 24px);transform:translateX(-50%);display:flex;gap:10px;align-items:center;
+  background:var(--paper);border:1.5px solid var(--ink);border-radius:999px;padding:10px 12px 10px 20px;box-shadow:0 6px 0 rgba(0,0,0,.18);font-weight:600;z-index:3;white-space:nowrap}
+#scene .hint kbd{font:600 13px var(--mono);background:var(--yellow);border:1.5px solid var(--ink);border-radius:8px;padding:2px 8px}
+#scene .hint button{border:0;background:var(--ink);color:var(--paper);border-radius:999px;padding:10px 18px;font-weight:700}
+#scene .tag{position:absolute;bottom:26px;left:24px;z-index:3;background:var(--paper);border:1.5px solid var(--ink);border-radius:14px;padding:8px 14px;
+  font-weight:700;box-shadow:0 4px 0 rgba(0,0,0,.15);transform:rotate(-1.5deg)}
+#scene .tag small{display:block;font:500 13px var(--f);color:var(--muted)}
+.screenHot{cursor:pointer}
+.screenHot:hover .scrGlow{opacity:1}
+.scrGlow{opacity:0;transition:opacity .3s}
+.steam{animation:steam 3.2s ease-in-out infinite;opacity:0}
+.steam.s2{animation-delay:1.1s}.steam.s3{animation-delay:2.1s}
+@keyframes steam{0%{transform:translateY(8px);opacity:0}30%{opacity:.7}100%{transform:translateY(-38px);opacity:0}}
+.blink{animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:0}}
+.leaf{transform-box:fill-box;transform-origin:50% 100%;animation:sway 5s ease-in-out infinite}
+@keyframes sway{50%{transform:rotate(2.2deg)}}
+
+/* ============ BOOT ============ */
+#boot{position:fixed;inset:0;z-index:40;background:#CBEBDA;color:#1f4f3a;font:22px/1.25 var(--crt);padding:6vh 7vw;overflow:hidden;display:none}
+#boot::before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(20,60,40,.06) 0 2px,transparent 2px 4px)}
+#boot::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 140px rgba(30,80,60,.35);border-radius:28px}
+#boot .bl{white-space:pre-wrap;opacity:0;transform:translateY(4px);animation:bl .25s forwards}
+#boot .ok{color:#178a50}#boot .dim{color:#4f7f69}
+@keyframes bl{to{opacity:1;transform:none}}
+#boot .skip{position:absolute;right:26px;bottom:22px;font:16px var(--f);background:transparent;border:1.5px solid #1f4f3a;border-radius:999px;padding:8px 16px;color:#1f4f3a}
+#boot .bar{margin-top:14px;width:min(420px,80%);height:18px;border:2px solid #1f4f3a;border-radius:6px;padding:2px}
+#boot .bar i{display:block;height:100%;width:0;background:#1f4f3a;border-radius:2px;transition:width .2s}
+#flash{position:fixed;inset:0;z-index:45;background:var(--paper);clip-path:circle(0% at 50% 50%);pointer-events:none}
+
+/* ============ APP ============ */
+#app{position:fixed;inset:0;display:none;padding:14px}
+.frame{height:100%;display:grid;grid-template-columns:244px minmax(0,1fr);gap:14px;background:var(--paper);border:1.5px solid var(--ink);border-radius:30px;padding:12px}
+.side{background:var(--ink);color:#EDE7DA;border-radius:22px;padding:22px 14px 16px;display:flex;flex-direction:column;overflow:auto;scrollbar-width:none}
+.side::-webkit-scrollbar{display:none}
+.logo{display:flex;align-items:center;gap:10px;padding:0 8px 18px;font-weight:800;font-size:22px;letter-spacing:-.02em;color:#fff;cursor:pointer;background:none;border:0;text-align:left}
+.logo .mon{width:30px;height:26px;border:2px solid #fff;border-radius:6px;position:relative;display:grid;place-items:center}
+.logo .mon::after{content:"";position:absolute;bottom:-6px;left:9px;width:8px;height:4px;background:#fff;border-radius:0 0 2px 2px}
+.logo .mon i{width:12px;height:8px;background:var(--mint);border-radius:2px}
+.grp{font-size:13px;color:#8f897d;padding:14px 10px 6px}
+.nav{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;color:#E4DED2;padding:9px 10px;border-radius:12px;text-align:left;font-size:15px;min-height:40px}
+.nav svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.nav:hover{background:#26241f}
+.nav.on{background:var(--paper);color:var(--ink);font-weight:700}
+.nav .dn{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#3a372f}
+.nav .dn.v{background:var(--mint)}
+.side .foot{margin-top:auto;padding:16px 8px 0;font-size:13px;color:#8f897d}
+.side .foot button{background:none;border:1px solid #3a372f;color:#cfc8ba;border-radius:10px;padding:8px 10px;width:100%;margin-top:8px;text-align:left}
+
+.main{overflow:auto;padding:8px 14px 40px 6px;scroll-behavior:smooth}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.crumb{display:flex;align-items:center;gap:8px;border:1.5px solid var(--ink);border-radius:999px;padding:6px 8px 6px 8px;flex:1;min-width:220px;background:var(--paper)}
+.crumb .dot{width:30px;height:30px;border-radius:50%;background:var(--pink);display:grid;place-items:center;flex:none}
+.crumb .dot svg{width:16px;height:16px;stroke:var(--ink);fill:none;stroke-width:2}
+.crumb span{color:var(--muted);font-size:14px}.crumb b{font-size:14px}
+.crumb .chips{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--ink);border-radius:999px;padding:3px 10px;font-size:13px;background:var(--paper);white-space:nowrap}
+.iconbtn{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--ink);background:var(--paper);display:grid;place-items:center}
+.iconbtn svg{width:19px;height:19px;stroke:var(--ink);fill:none;stroke-width:1.8}
+h1{font-size:clamp(30px,3.4vw,46px);line-height:1.05;letter-spacing:-.03em;margin:18px 0 6px;text-wrap:balance;font-weight:700}
+.lede{color:var(--ink2);max-width:72ch;margin:0 0 18px;font-size:16.5px}
+h2{font-size:22px;letter-spacing:-.02em;margin:0 0 10px;line-height:1.15}
+h3{font-size:17px;margin:0 0 8px}
+
+/* lesson strip */
+.steps{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:thin}
+.step{flex:none;display:flex;gap:8px;align-items:center;border:1.5px solid var(--line2);background:var(--card);border-radius:14px;padding:8px 14px 8px 8px;font-size:14px;color:var(--ink2);min-height:44px}
+.step b{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--paper);border:1.5px solid var(--line2);font-size:13px}
+.step.on{border-color:var(--ink);background:var(--yellow);color:var(--ink);font-weight:700}
+.step.on b{border-color:var(--ink)}
+.step.done b{background:var(--mint);border-color:var(--ink)}
+
+/* cards & grid */
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.g2e{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{background:var(--card);border-radius:var(--radius);padding:18px;position:relative}
+.card.w{background:var(--paper);border:1.5px solid var(--line)}
+.card.pink{background:var(--pink)}.card.yellow{background:var(--yellow)}.card.blue{background:var(--blue)}.card.mint{background:var(--mint)}.card.peach{background:var(--peach)}.card.lilac{background:var(--lilac)}
+.cardhead{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.cardhead h2,.cardhead h3{margin:0}
+.cardhead .sp{margin-left:auto}
+.stat{border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.stat .k{font-size:14px;display:flex;gap:6px;align-items:center}
+.stat .v{font-size:clamp(26px,2.6vw,34px);font-weight:700;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat .s{font-size:13px;color:var(--ink2)}
+.note{font-family:var(--hand);font-size:22px;line-height:1.1;color:var(--ink2)}
+.hand{font-family:var(--hand);font-size:21px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;border-radius:999px;border:1.5px solid var(--ink);background:var(--paper);padding:7px 16px;font-weight:600;font-size:14.5px;white-space:nowrap;transition:transform .08s}
+.btn:active{transform:translateY(1px)}
+.btn.dark{background:var(--ink);color:var(--paper)}
+.btn.y{background:var(--yellow)}.btn.p{background:var(--pink)}.btn.b{background:var(--blue)}.btn.m{background:var(--mint)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:999px;padding:3px;gap:2px;flex-wrap:wrap;background:var(--paper)}
+.seg button{border:0;background:none;border-radius:999px;padding:6px 13px;font-size:14px;font-weight:600;min-height:34px;white-space:nowrap}
+.seg button.on{background:var(--ink);color:var(--paper)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.tab{border:1.5px solid var(--line2);background:var(--card);border-radius:12px;padding:8px 14px;font-weight:600;font-size:14.5px;min-height:40px}
+.tab.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+input[type=number],input[type=text],select{border:1.5px solid var(--line2);background:var(--paper);border-radius:10px;padding:6px 9px;font-size:16px;min-height:38px}
+input[type=number]{width:64px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{accent-color:var(--ink);width:120px}
+label.lab{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--ink2)}
+
+table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+table.t th{font-weight:600;color:var(--muted);text-align:left;padding:7px 8px;font-size:13px;border-bottom:1.5px solid var(--line)}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--line)}
+table.t td.n,table.t th.n{text-align:right}
+table.t input[type=number]{width:58px;min-height:34px;padding:4px 6px}
+.scroll{overflow-x:auto}
+.pid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;padding:0 8px;border-radius:8px;border:1.5px solid var(--ink);font:700 13px var(--mono);background:var(--c,var(--paper))}
+.code{font:13.5px/1.6 var(--mono);background:var(--paper);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;white-space:pre;overflow-x:auto;margin:0}
+.code .hl{background:var(--yellow);border-radius:4px;box-shadow:0 0 0 3px var(--yellow)}
+.code .c{color:var(--muted)}
+.log{font:13px/1.55 var(--mono);background:var(--paper);border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;height:190px;overflow:auto}
+.log div{padding:1px 0;border-bottom:1px dashed #eee6d6}
+.log b{font-weight:600}
+.log .t{color:var(--muted);margin-right:6px}
+ul.k{margin:0;padding-left:18px}ul.k li{margin:3px 0}
+.exam{border:1.5px dashed var(--ink);border-radius:16px;padding:12px 14px;background:var(--paper);font-size:14.5px}
+.exam>b:first-child{display:inline-block;background:var(--ink);color:var(--paper);border-radius:6px;padding:0 7px;margin-right:6px;font-size:12.5px}
+.fig{position:relative}
+.fig svg{display:block;width:100%;height:auto}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,30px);background:var(--ink);color:var(--paper);border-radius:999px;padding:10px 18px;font-weight:600;opacity:0;transition:.3s;z-index:60;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.pulse{animation:pulse .6s}
+@keyframes pulse{40%{transform:scale(1.08)}}
+.flashok{animation:fok .9s}@keyframes fok{0%{box-shadow:0 0 0 0 rgba(46,149,99,.6)}100%{box-shadow:0 0 0 14px rgba(46,149,99,0)}}
+.flashbad{animation:fbad .9s}@keyframes fbad{0%{box-shadow:0 0 0 0 rgba(229,96,79,.6)}100%{box-shadow:0 0 0 14px rgba(229,96,79,0)}}
+
+/* home */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px}
+.donutwrap{display:grid;place-items:center;position:relative;min-height:260px}
+.donutwrap .mid{position:absolute;text-align:center}
+.donutwrap .mid .v{font-size:58px;font-weight:700;letter-spacing:-.04em;line-height:1}
+.chcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.ch{border-radius:20px;padding:16px;border:0;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:150px;transition:transform .15s;position:relative}
+.ch:hover{transform:translateY(-3px) rotate(-.4deg)}
+.ch .no{font:700 13px var(--mono);border:1.5px solid var(--ink);border-radius:999px;padding:1px 9px;align-self:flex-start;background:rgba(255,255,255,.5)}
+.ch .tt{font-weight:700;font-size:18px;line-height:1.15;letter-spacing:-.01em}
+.ch .ds{font-size:13.5px;color:var(--ink2)}
+.ch .seen{position:absolute;top:14px;right:14px;font-family:var(--hand);font-size:19px}
+
+/* processes */
+.qrow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:8px}
+.qlab{font-weight:700;font-size:14px}.qlab small{display:block;font-weight:500;color:var(--muted);font-size:12.5px}
+.q{min-height:52px;border:1.5px dashed var(--line2);border-radius:14px;padding:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--paper)}
+.q.cpu{border-style:solid;border-color:var(--ink);background:var(--yellow)}
+.pc{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--ink);border-radius:12px;padding:5px 10px 5px 6px;background:var(--c);font:700 13.5px var(--mono);cursor:pointer;min-height:38px}
+.pc i{width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,.6);border:1.5px solid var(--ink);display:grid;place-items:center;font-style:normal;font-size:11px}
+.pc.sel{box-shadow:0 0 0 3px var(--paper),0 0 0 5.5px var(--ink)}
+.pcb{font:13.5px/1.7 var(--mono)}
+.pcb div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line2);gap:10px}
+.pcb div span:first-child{color:var(--muted)}
+
+/* gantt */
+.gantt{position:relative;border:1.5px solid var(--ink);border-radius:12px;height:58px;background:var(--paper);overflow:hidden;display:flex}
+.gseg{height:100%;display:grid;place-items:center;font:700 13px var(--mono);border-right:1.5px solid var(--ink);background:var(--c);overflow:hidden;white-space:nowrap;transform-origin:left;animation:grow .25s ease-out}
+.gseg.idle{background:repeating-linear-gradient(45deg,#efe7d8 0 6px,#f8f3ea 6px 12px);color:var(--muted)}
+@keyframes grow{from{transform:scaleX(0)}}
+.gticks{position:relative;height:20px;font:12px var(--mono);color:var(--muted)}
+.gticks span{position:absolute;transform:translateX(-50%)}
+.bars .br{display:grid;grid-template-columns:110px minmax(0,1fr) 56px;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.bars .tr{height:22px;background:var(--paper);border-radius:7px;border:1.5px solid var(--line)}
+.bars .fl{height:100%;border-radius:6px;background:var(--c,var(--blue));transition:width .6s;border-right:1.5px solid var(--ink)}
+.bars .br b{text-align:right;font-variant-numeric:tabular-nums}
+.bars .br.best span{font-weight:700}
+
+/* sync */
+.slots{display:flex;gap:8px;flex-wrap:wrap}
+.slot{width:58px;height:58px;border:1.5px solid var(--ink);border-radius:14px;display:grid;place-items:center;background:var(--paper);font:700 13px var(--mono);position:relative}
+.slot.f{background:var(--peach)}
+.slot.in::after{content:"in";position:absolute;top:-18px;font:600 11px var(--f);color:var(--mintd)}
+.slot.out::before{content:"out";position:absolute;bottom:-18px;font:600 11px var(--f);color:var(--pinkd)}
+.sem{display:flex;gap:10px;flex-wrap:wrap}
+.sem div{border:1.5px solid var(--ink);border-radius:14px;padding:8px 12px;background:var(--paper);min-width:100px}
+.sem div small{display:block;color:var(--muted);font-size:12.5px}
+.sem div b{font:700 24px var(--mono)}
+.actor{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--ink);border-radius:999px;padding:4px 10px 4px 4px;font-size:13px;font-weight:600;background:var(--paper);transition:all .3s}
+.actor i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--mono);font-style:normal;border:1.5px solid var(--ink)}
+.room{border:2px solid var(--ink);border-radius:22px;min-height:150px;padding:14px;background:var(--paper);display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;position:relative}
+.room.writing{background:var(--pink)}.room.reading{background:var(--blue)}
+.room .lbl{position:absolute;right:12px;bottom:8px;font-family:var(--hand);font-size:22px}
+.reg{font:14px var(--mono);border:1.5px solid var(--line2);border-radius:12px;padding:8px 10px;background:var(--paper)}
+.reg .ln{padding:2px 6px;border-radius:6px}
+.reg .ln.cur{background:var(--yellow)}
+.reg .ln.done{color:var(--muted);text-decoration:line-through}
+
+/* matrix */
+.mx{border-collapse:collapse;font:14px var(--mono);font-variant-numeric:tabular-nums}
+.mx th{font:600 12.5px var(--f);color:var(--muted);padding:4px 6px}
+.mx td{padding:3px;text-align:center}
+.mx td input{width:44px;min-height:32px;text-align:center;padding:2px;font:14px var(--mono)}
+.mx td.v{border:1px solid var(--line);background:var(--paper);min-width:34px;height:32px}
+.mx tr.hit td.v{background:var(--mint)}
+.mx tr.cur td.v{background:var(--yellow)}
+.mx tr.fail td.v{background:#f7d0c9}
+.vec{display:inline-flex;gap:4px}
+.vec span{min-width:32px;height:32px;border:1.5px solid var(--ink);border-radius:8px;display:grid;place-items:center;font:700 14px var(--mono);background:var(--paper)}
+.seq{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.seq .arr{color:var(--muted)}
+
+/* memory */
+.membar{display:flex;border:1.5px solid var(--ink);border-radius:12px;overflow:hidden;height:74px;background:var(--paper)}
+.mseg{border-right:1.5px solid var(--ink);display:flex;flex-direction:column;justify-content:center;align-items:center;font:600 12px var(--mono);overflow:hidden;position:relative;transition:background .3s}
+.mseg:last-child{border-right:0}
+.mseg.hole{background:repeating-linear-gradient(-45deg,#efe7d8 0 5px,#fbf7ef 5px 10px)}
+.mseg.scan{background:var(--yellow)!important}
+.mseg.kern{background:#2a2925;color:#fff}
+.mseg .sz{font-weight:500;opacity:.75}
+.mseg.frag::after{content:"";position:absolute;right:0;top:0;bottom:0;width:var(--fw);background:repeating-linear-gradient(45deg,rgba(0,0,0,.18) 0 3px,transparent 3px 7px)}
+.frames{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+.frm{border:1.5px solid var(--ink);border-radius:10px;min-height:50px;display:grid;place-items:center;font:700 12.5px var(--mono);background:var(--paper);text-align:center;line-height:1.2;transition:.3s}
+.frm small{display:block;font-weight:500;color:var(--muted);font-size:11px}
+
+/* page replacement table */
+.prt{border-collapse:separate;border-spacing:4px;font:600 14px var(--mono)}
+.prt td,.prt th{width:38px;height:36px;text-align:center;border-radius:9px}
+.prt th{font-size:14px;color:var(--ink);background:var(--card)}
+.prt th.now{background:var(--ink);color:var(--paper)}
+.prt td{background:var(--paper);border:1px solid var(--line)}
+.prt td.new{background:var(--pink);border-color:var(--ink)}
+.prt td.hitc{background:var(--mint);border-color:var(--ink)}
+.prt td.fut{opacity:.15}
+.prt .res td{border:0;background:none;font-size:12px}
+.prt .res .F{color:var(--pinkd)}.prt .res .H{color:var(--mintd)}
+
+/* disks / file blocks */
+.blocks{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px}
+.blk{aspect-ratio:1;border:1.5px solid var(--line2);border-radius:7px;display:grid;place-items:center;font:600 10.5px var(--mono);background:var(--paper);position:relative;transition:.3s}
+.blk.u{border-color:var(--ink);background:var(--c)}
+.blk.idx{outline:2.5px dashed var(--ink);outline-offset:1px}
+.blk .nx{position:absolute;bottom:1px;right:3px;font-size:9px;opacity:.75}
+.blk.hi{transform:scale(1.15);z-index:2;box-shadow:0 4px 0 var(--ink)}
+
+/* quiz */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.flip{perspective:900px;min-height:190px;border:0;background:none;padding:0;text-align:left}
+.flip .in{position:relative;width:100%;height:100%;min-height:190px;transition:transform .55s;transform-style:preserve-3d}
+.flip.on .in{transform:rotateY(180deg)}
+.flip .fa,.flip .fb{position:absolute;inset:0;border-radius:20px;padding:16px;backface-visibility:hidden;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.flip .fa{background:var(--c);}
+.flip .fb{background:var(--paper);border:1.5px solid var(--ink);transform:rotateY(180deg);font-size:14.5px}
+.flip .fa b{font-size:17px;line-height:1.25}
+.flip .fa small{margin-top:auto;font-family:var(--hand);font-size:19px}
+.term{background:#FFFDF7;border:1.5px solid var(--ink);border-radius:18px;overflow:hidden}
+.term .tb{display:flex;gap:6px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1.5px solid var(--ink);font-size:13px;font-weight:600}
+.term .tb i{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink)}
+.term .out{font:14px/1.55 var(--mono);padding:12px 14px;height:300px;overflow:auto;white-space:pre-wrap}
+.term .out .u{color:var(--blued)}
+.term form{display:flex;gap:8px;padding:8px 14px;border-top:1px dashed var(--line2);font:14px var(--mono);align-items:center}
+.term input{flex:1;border:0;background:none;font:15px var(--mono);outline:none;min-height:34px}
+
+@media (max-width:1100px){.g2,.hero{grid-template-columns:minmax(0,1fr)}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){
+  body{overflow:auto}
+  #app{position:static;padding:8px}
+  .frame{grid-template-columns:minmax(0,1fr);height:auto;border-radius:22px;padding:8px}
+  .side{flex-direction:row;overflow-x:auto;padding:10px;gap:4px;align-items:center;position:sticky;top:0;z-index:5}
+  .side .grp,.side .foot{display:none}
+  .logo{padding:0 8px;font-size:18px;flex:none}
+  .nav{flex:none;width:auto}
+  .main{overflow:visible;padding:4px}
+  .g3,.g2e{grid-template-columns:minmax(0,1fr)}
+  .frames{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .blocks{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .qrow{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+@media (max-width:900px){#scene .tag{display:none}#scene .hint span{display:none}}
+
+/* ===== journey additions ===== */
+.stage{display:grid;grid-template-columns:minmax(0,128px) minmax(0,1fr);gap:12px;min-height:420px}
+.zone.cpuz{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:6px 12px;align-items:start}
+.zone.cpuz .zl{margin:0}
+.zone{background:var(--card);border-radius:18px;padding:12px;display:flex;flex-direction:column}
+.zone.ram{background:#EEF3EA;border:1.5px dashed var(--line2)}
+.zl{font-weight:700;font-size:14px;margin-bottom:8px}.zl small{font-weight:500;color:var(--muted);margin-left:4px}
+.zbody{display:flex;flex-direction:column;gap:8px}
+.ramb{flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:12px;flex:1}
+.file{display:flex;align-items:center;gap:8px;border:1.5px solid var(--ink);background:var(--paper);border-radius:12px;padding:8px 10px;font:600 13.5px var(--mono)}
+.file svg{width:20px;height:20px;fill:var(--yellow);stroke:var(--ink);stroke-width:1.5;flex:none}
+.proc{width:min(218px,100%);border:2px solid var(--ink);border-radius:16px;background:var(--c);padding:10px;box-shadow:0 4px 0 rgba(0,0,0,.12)}
+.proc.zombie{filter:grayscale(.8);opacity:.75;border-style:dashed}
+.ph{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}.ph b{font-size:16px}.mono{font:12.5px var(--mono)}
+.stp{margin-left:auto;border:1.5px solid var(--ink);border-radius:999px;padding:1px 8px;font:700 11.5px var(--f)}
+.segs{display:flex;flex-direction:column;border:1.5px solid var(--ink);border-radius:10px;overflow:hidden;background:var(--paper)}
+.sg{padding:6px 8px;font:600 12.5px var(--mono);border-bottom:1px solid var(--line2)}.sg:last-child{border-bottom:0}
+.sg.stack{background:#FFF7DD}.sg.heap{background:#F1F7EC;min-height:34px}.sg.data{background:#F4EFFF}.sg.text{background:#EAF2FF}.sg.z{background:#eee8dc;color:var(--muted);font-family:var(--f);min-height:80px}
+.sg small{font-weight:500;color:var(--muted)}
+.pv{margin-top:8px;font:13px var(--mono)}
+.cpubox{min-height:74px;border:2px solid var(--ink);border-radius:14px;background:var(--yellow);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px}
+.mini-term{min-height:74px;background:var(--paper);border:1.5px solid var(--ink);border-radius:12px;padding:8px 10px;font:12.5px/1.6 var(--mono);overflow:auto}
+.flyer{position:fixed;z-index:80;pointer-events:none;border:2px solid var(--ink);border-radius:12px;padding:8px 12px;font:700 13px var(--mono);background:var(--yellow);box-shadow:0 8px 0 rgba(0,0,0,.15);white-space:nowrap}
+.flyer.pink{background:var(--pink)}.flyer.blue{background:var(--blue)}.flyer.mint{background:var(--mint)}.flyer.peach{background:var(--peach)}
+.cl{display:inline-block;width:100%;border-radius:5px;padding:0 4px}
+.cl.hp{background:var(--pink);font-weight:600}.cl.hc{background:var(--blue);font-weight:600}.cl.hp.hc{background:linear-gradient(90deg,var(--pink) 50%,var(--blue) 50%)}
+.pcbrow{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 0;border-bottom:1px dashed rgba(0,0,0,.2);font-family:var(--mono);font-size:13px}
+.tn{animation:pop .45s backwards cubic-bezier(.3,1.5,.5,1)}@keyframes pop{from{opacity:0;transform:scale(.3)}}
+.tn{transform-box:fill-box;transform-origin:center}
+.vmgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.col{display:flex;flex-direction:column;gap:6px}
+.col.disk{background:var(--card);border-radius:14px;padding:8px}
+.vp{border:1.5px solid var(--ink);background:var(--c);border-radius:10px;min-height:38px;font:700 13.5px var(--mono);text-align:left;padding:0 12px}
+.vp:hover{transform:translateX(3px)}
+.ptr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;min-height:38px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font:13.5px var(--mono);text-align:center;transition:background .3s}
+.ptr.ph2{border:0;background:none;font:600 12px var(--f);color:var(--muted);min-height:20px}
+.ptr.bad{background:#f7c6bd}.ptr.ok{background:var(--mint)}
+.vb{font-weight:700}.vb.v{color:var(--mintd)}
+.fr{min-height:84px;border:2px solid var(--ink);border-radius:12px;background:var(--c,var(--paper));display:flex;flex-direction:column;justify-content:center;align-items:center;font:600 13.5px var(--mono);transition:background .3s}
+.fr small{font:500 12px var(--f);color:var(--ink2)}.fr em{font:700 11px var(--f);background:var(--ink);color:var(--paper);border-radius:6px;padding:0 6px;margin-top:3px;font-style:normal}
+.fr.hit{box-shadow:0 0 0 4px var(--yellow)}
+.dp{border:1.5px solid var(--ink);border-radius:10px;min-height:38px;display:flex;align-items:center;padding:0 12px;background:var(--c);font:700 13.5px var(--mono)}
+.dp.inram::after{content:"copy in RAM";margin-left:auto;font:500 11px var(--f)}
+.metro{position:relative}
+.upnext{margin-top:22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:2px solid var(--ink);border-radius:22px;padding:18px 20px;background:var(--yellow)}
+.upnext .t{font-size:22px;font-weight:700;letter-spacing:-.02em}
+@media (max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}.zone.cpuz{grid-template-columns:minmax(0,1fr)}.vmgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ================= CINEMATIC INTRO ================= */
+#cine{position:fixed;inset:0;z-index:50;display:none;overflow:hidden;background:#CBEBDA;cursor:none;user-select:none}
+#cine *{pointer-events:none}
+#cine .cap{position:absolute;left:50%;bottom:12vh;transform:translate(-50%,20px);z-index:20;background:rgba(25,24,22,.88);color:#FBF7EF;border-radius:16px;padding:12px 22px;font:600 clamp(16px,1.6vw,21px)/1.35 var(--f);max-width:min(860px,90vw);text-align:center;opacity:0;transition:opacity .45s,transform .45s}
+#cine .cap.on{opacity:1;transform:translate(-50%,0)}
+#cine .cap b{color:var(--yellow)}
+#cine .bars{position:absolute;left:0;right:0;height:0;background:#191816;z-index:30;transition:height .8s}
+#cine .bars.t{top:0}#cine .bars.b{bottom:0}
+#cine.letter .bars{height:4.5vh}
+/* boot + login */
+.cb{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .6s;z-index:12}
+.cb.hide{opacity:0!important}
+.cb-boot{background:#CBEBDA}
+.cb-boot .lg{display:flex;flex-direction:column;align-items:center;gap:18px;font:800 clamp(34px,5vw,64px) var(--f);color:#1f4f3a;letter-spacing:-.03em}
+.cb-boot .lg .mon{width:84px;height:66px;border:6px solid #1f4f3a;border-radius:14px;display:grid;place-items:center;position:relative}
+.cb-boot .lg .mon i{width:34px;height:22px;background:#1f4f3a;border-radius:4px;animation:blink 1s steps(1) infinite}
+.cb-boot .spin{width:34px;height:34px;border-radius:50%;border:4px solid rgba(31,79,58,.2);border-top-color:#1f4f3a;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cb-login{background:linear-gradient(160deg,#F9E3C9,#F5B8D4 55%,#B9CDF4);opacity:0}
+.cb-login.on{opacity:1}
+.cb-login .who{display:flex;flex-direction:column;align-items:center;gap:14px;font:600 22px var(--f)}
+.cb-login .av{width:110px;height:110px;border-radius:50%;background:var(--paper);border:3px solid var(--ink);display:grid;place-items:center;font:800 44px var(--f)}
+.cb-login .pw{width:260px;height:48px;border-radius:14px;background:rgba(255,255,255,.75);border:2px solid var(--ink);display:flex;align-items:center;gap:10px;padding:0 16px;font:700 22px var(--mono);letter-spacing:4px}
+.cb-login .wel{font:700 18px var(--f);opacity:0;transition:opacity .4s}.cb-login .wel.on{opacity:1}
+/* world (floors) */
+#world{position:absolute;left:0;right:0;top:0;transition:transform 1.5s cubic-bezier(.65,0,.25,1)}
+.floor{position:relative;height:100vh;width:100%;overflow:hidden}
+/* desktop */
+.fdesk{transition:transform 1.5s cubic-bezier(.6,0,.3,1),opacity 1.2s,filter 1.2s;transform-origin:62% 48%}
+.fdesk.dive{transform:scale(2.4);opacity:0;filter:blur(6px)}
+.wall{position:absolute;inset:0}
+.wall svg{width:100%;height:100%;display:block}
+.dicons{position:absolute;left:2.2vw;top:3vh;display:grid;gap:1.6vh;z-index:2}
+.dic{width:96px;display:flex;flex-direction:column;align-items:center;gap:5px;font:600 13px var(--f);color:var(--ink);text-align:center;padding:6px 4px;border-radius:12px;opacity:0;transform:scale(.6);transition:opacity .4s,transform .4s cubic-bezier(.3,1.5,.5,1),background .2s}
+.dic.on{opacity:1;transform:none}.dic.sel{background:rgba(74,111,204,.28);outline:2px solid rgba(74,111,204,.6)}
+.dic .ico{width:56px;height:50px;display:grid;place-items:center}
+.dic span{background:rgba(251,247,239,.85);border-radius:6px;padding:0 5px}
+.taskbar{position:absolute;left:50%;bottom:1.6vh;transform:translate(-50%,120%);display:flex;align-items:center;gap:10px;background:rgba(251,247,239,.9);border:1.5px solid var(--ink);border-radius:18px;padding:7px 12px;z-index:5;transition:transform .7s cubic-bezier(.3,1.3,.5,1);box-shadow:0 6px 0 rgba(0,0,0,.12)}
+.taskbar.on{transform:translate(-50%,0)}
+.taskbar .ti{width:40px;height:40px;border-radius:11px;border:1.5px solid var(--ink);display:grid;place-items:center;font:800 15px var(--f)}
+.taskbar .clock{font:600 14px var(--mono);margin-left:8px;padding:0 6px}
+.win{position:absolute;background:var(--paper);border:2px solid var(--ink);border-radius:16px;box-shadow:0 14px 0 rgba(0,0,0,.12);overflow:hidden;opacity:0;transform:scale(.55);transition:opacity .35s,transform .45s cubic-bezier(.3,1.3,.5,1);z-index:3}
+.win.on{opacity:1;transform:none}
+.win .tbar{height:38px;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1.5px solid var(--ink);background:var(--card);font:700 14px var(--f)}
+.win .tbar i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink)}
+.win .tbar span{margin-left:8px}
+.wexp{left:22vw;top:9vh;width:min(640px,56vw);height:min(420px,58vh);transform-origin:12% 20%}
+.wexp .body{display:grid;grid-template-columns:150px 1fr;height:calc(100% - 38px)}
+.wexp .sb{border-right:1.5px solid var(--line2);padding:12px 10px;font:600 13.5px var(--f);display:flex;flex-direction:column;gap:6px;background:#F7F1E6}
+.wexp .sb div{padding:6px 8px;border-radius:8px}.wexp .sb .on{background:var(--yellow)}
+.wexp .files{padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px;align-content:start}
+.wexp .path{grid-column:1/-1;font:600 13px var(--mono);color:var(--muted);border:1.5px solid var(--line2);border-radius:9px;padding:5px 10px;background:#fff}
+.fic{display:flex;flex-direction:column;align-items:center;gap:6px;font:600 12.5px var(--f);padding:8px 4px;border-radius:10px;transition:background .2s}
+.fic.sel{background:rgba(74,111,204,.25);outline:2px solid rgba(74,111,204,.55)}
+.wnote{left:44vw;top:26vh;width:min(480px,44vw);height:min(300px,42vh);transform-origin:20% 10%;z-index:4}
+.wnote .menu{display:flex;gap:16px;padding:6px 14px;font:13px var(--f);color:var(--muted);border-bottom:1px solid var(--line)}
+.wnote .txt{padding:18px;font:20px/1.5 var(--mono);white-space:pre-wrap}
+.wnote .caret{display:inline-block;width:2px;height:1.1em;background:var(--ink);vertical-align:-3px;animation:blink 1s steps(1) infinite}
+#fcur{position:absolute;left:50%;top:60%;width:28px;height:28px;z-index:9;transition:left .9s cubic-bezier(.6,0,.3,1),top .9s cubic-bezier(.6,0,.3,1);filter:drop-shadow(0 3px 0 rgba(0,0,0,.25))}
+#fcur .rip{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:3px solid var(--blued);opacity:0}
+#fcur .rip.go{animation:rip .5s}
+@keyframes rip{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(1.8)}}
+/* depth meter */
+#depth{position:absolute;left:2vw;top:50%;transform:translate(-140%,-50%);z-index:15;display:flex;flex-direction:column;gap:6px;transition:transform .8s cubic-bezier(.3,1.2,.5,1)}
+#depth.on{transform:translate(0,-50%)}
+#depth div{display:flex;align-items:center;gap:10px;font:600 14px var(--f);color:rgba(25,24,22,.45);transition:color .3s}
+#depth div i{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;transition:all .3s}
+#depth div.on{color:var(--ink)}#depth div.on i{background:var(--pinkd);border-color:var(--ink);transform:scale(1.3)}
+#depth div.done{color:rgba(25,24,22,.7)}#depth div.done i{background:var(--ink)}
+/* generic floor bits */
+.fl{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4vh;padding:6vh 6vw 12vh 15vw}
+.fl-k{font:700 14px var(--f);border:1.5px solid var(--ink);border-radius:999px;padding:3px 14px;background:var(--paper)}
+.fl-t{font:800 clamp(30px,4vw,56px)/1.05 var(--f);letter-spacing:-.035em;text-align:center;color:var(--ink);text-wrap:balance}
+.fl .rv{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .7s cubic-bezier(.3,1.3,.5,1)}
+.floor.on .rv{opacity:1;transform:none}
+.f1{background:#F7E8D6}.f2{background:#F5D6E4}.f3{background:#DCE5F7}.f4{background:#D5EEDF}.f5{background:#F2EBDD}
+/* f1 apps */
+.appwin{width:min(600px,70vw);background:var(--paper);border:2px solid var(--ink);border-radius:16px;overflow:hidden;box-shadow:0 10px 0 rgba(0,0,0,.1)}
+.appwin .tbar{height:34px;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1.5px solid var(--ink);background:var(--card);font:700 13px var(--f)}
+.appwin .tbar i{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink)}
+.appwin pre{margin:0;padding:16px 20px;font:clamp(15px,1.3vw,18px)/1.7 var(--mono)}
+.appwin .hl{background:var(--yellow);border-radius:4px}
+.door{width:min(600px,70vw);height:64px;border:2.5px dashed var(--ink);border-radius:16px;display:grid;place-items:center;font:700 16px var(--f);background:repeating-linear-gradient(45deg,rgba(255,255,255,.5) 0 10px,transparent 10px 20px);position:relative}
+.tok{display:inline-block;background:var(--yellow);border:2px solid var(--ink);border-radius:12px;padding:8px 14px;font:700 15px var(--mono);box-shadow:0 5px 0 rgba(0,0,0,.15)}
+.f1 .tok{position:relative;opacity:0}
+.floor.on .f1tok{animation:drop 2.4s 1.2s forwards cubic-bezier(.6,0,.4,1)}
+@keyframes drop{0%{opacity:0;transform:translateY(-30px)}15%{opacity:1;transform:none}55%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(32vh) scale(.8)}}
+/* f2 kernel */
+.kern{width:min(1100px,78vw);border:3px solid var(--ink);border-radius:28px;background:var(--paper);padding:18px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;position:relative}
+.kern::before{content:"OS kernel";position:absolute;top:-15px;left:24px;background:var(--ink);color:var(--paper);font:700 13px var(--f);border-radius:999px;padding:3px 12px}
+.km{border:2px solid var(--line2);border-radius:18px;padding:16px;background:var(--card);min-height:230px;display:flex;flex-direction:column;gap:8px;transition:all .45s;opacity:.45;transform:scale(.97)}
+.km.on{opacity:1;transform:scale(1.03);border-color:var(--ink);box-shadow:0 8px 0 rgba(0,0,0,.12)}
+.km h4{margin:0;font:800 clamp(17px,1.5vw,21px)/1.15 var(--f)}
+.km p{margin:0;font:clamp(13.5px,1.1vw,15.5px)/1.4 var(--f);color:var(--ink2)}
+.km.k1.on{background:var(--pink)}.km.k2.on{background:var(--yellow)}.km.k3.on{background:var(--mint)}.km.k4.on{background:var(--blue)}
+.km .mini{margin-top:auto;font:12px/1.6 var(--mono);background:rgba(255,255,255,.65);border-radius:10px;padding:6px 8px;border:1px solid rgba(0,0,0,.15)}
+.gb{display:flex;height:18px;border-radius:5px;overflow:hidden;border:1.5px solid var(--ink)}
+.gb span{height:100%;border-right:1.5px solid var(--ink)}
+.fr4{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}.fr4 span{height:16px;border:1.5px solid var(--ink);border-radius:4px;background:#fff;transition:background .3s}
+.km.on .fr4 span.u{background:var(--pinkd)}
+/* f3 file system */
+.fsrow{display:flex;align-items:center;gap:1.4vw;flex-wrap:wrap;justify-content:center}
+.fsb{border:2px solid var(--ink);border-radius:16px;background:var(--paper);padding:14px 18px;font:clamp(14px,1.1vw,16px)/1.6 var(--mono);box-shadow:0 6px 0 rgba(0,0,0,.1)}
+.fsb b{font-family:var(--f);font-size:15px;display:block;margin-bottom:4px}
+.fsarr{font:800 28px var(--f);color:var(--ink)}
+.dblocks{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:6px;width:min(900px,70vw)}
+.dblocks span{aspect-ratio:1;border:1.5px solid rgba(25,24,22,.35);border-radius:6px;background:var(--paper);font:600 10px var(--mono);display:grid;place-items:center;color:var(--muted);transition:all .4s}
+.dblocks span.hit{background:var(--yellow);border-color:var(--ink);color:var(--ink);transform:scale(1.18);box-shadow:0 4px 0 var(--ink)}
+/* f4 hardware */
+.hw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3vw;align-items:center;width:min(1000px,80vw);position:relative}
+.hwc{display:flex;flex-direction:column;align-items:center;gap:10px;font:700 16px var(--f)}
+.hwc small{font:500 13px var(--f);color:var(--ink2);text-align:center}
+.cpuchip{width:170px;height:170px;border:3px solid var(--ink);border-radius:20px;background:var(--yellow);display:grid;place-items:center;font:800 26px var(--mono);position:relative;box-shadow:0 8px 0 rgba(0,0,0,.15)}
+.cpuchip::before{content:"";position:absolute;inset:-14px;background:repeating-linear-gradient(90deg,var(--ink) 0 4px,transparent 4px 18px) top/100% 10px no-repeat,repeating-linear-gradient(90deg,var(--ink) 0 4px,transparent 4px 18px) bottom/100% 10px no-repeat;z-index:-1}
+.ram{width:280px;height:110px;border:3px solid var(--ink);border-radius:12px;background:var(--mint);display:grid;grid-template-columns:repeat(8,1fr);gap:4px;padding:10px;box-shadow:0 8px 0 rgba(0,0,0,.15)}
+.ram span{border:1.5px solid var(--ink);border-radius:4px;background:#fff;transition:background .4s}
+.ram span.u{background:var(--pinkd)}
+.disk{width:200px;height:200px;border-radius:50%;border:3px solid var(--ink);background:radial-gradient(circle,#2a2925 0 10%,#cfc8ba 11% 13%,#e9e2d4 14% 100%);position:relative;box-shadow:0 8px 0 rgba(0,0,0,.15)}
+.floor.on .disk{animation:spin 1.4s linear infinite}
+.disk::after{content:"";position:absolute;left:50%;top:6%;width:44%;height:8px;background:var(--ink);border-radius:4px;transform-origin:0 50%;transform:rotate(60deg)}
+.pkt{position:absolute;top:30%;left:84%;opacity:0}
+.floor.on .pkt{animation:pkt 3.4s 1s forwards cubic-bezier(.6,0,.4,1)}
+@keyframes pkt{0%{left:84%;opacity:0}10%{opacity:1;left:82%}45%{left:46%;opacity:1}55%{left:46%}90%{left:12%;opacity:1}100%{left:12%;opacity:0}}
+/* f5 overview */
+.stack{width:min(720px,80vw);display:flex;flex-direction:column;gap:8px}
+.stack div{border:2px solid var(--ink);border-radius:14px;padding:12px 18px;font:700 17px var(--f);display:flex;justify-content:space-between;align-items:center;background:var(--paper)}
+.stack div small{font:500 13.5px var(--f);color:var(--ink2)}
+.stack .os{background:var(--ink);color:var(--paper);padding:20px 18px;font-size:22px;transform:scale(1.04);box-shadow:0 10px 0 rgba(0,0,0,.18)}
+.stack .os small{color:#d9d2c4}
+.floor.on .stack .os{animation:glow 1.8s 1s ease-in-out 2}
+@keyframes glow{50%{box-shadow:0 0 0 10px rgba(247,218,106,.8),0 10px 0 rgba(0,0,0,.18)}}
+@media (max-width:820px){.appwin pre{white-space:pre-wrap;font-size:14px}.fl{padding:6vh 5vw 20vh 5vw;gap:1.6vh}.fl-t{font-size:26px}#cine .cap{bottom:3vh;font-size:15px}.km p{display:none}.km .mini{display:none}.ram{width:220px;height:80px}.door{height:auto;padding:12px;text-align:center}#depth{display:none}.kern{grid-template-columns:repeat(2,minmax(0,1fr))}.km{min-height:0}.hw{grid-template-columns:minmax(0,1fr)}.cpuchip{width:84px;height:84px;font-size:18px}.disk{width:110px;height:110px}.dicons{grid-template-columns:repeat(2,96px)}.wexp{left:4vw;width:92vw;top:30vh}.wexp .body{grid-template-columns:1fr}.wexp .sb{display:none}.wnote{left:8vw;width:84vw;top:40vh}.pkt{display:none}}
+
+/* ================= DESKTOP-WORLD SHELL ================= */
+#app{position:fixed!important;inset:0;padding:0!important;overflow:hidden}
+#wall2{position:absolute;inset:0;z-index:0}#wall2 svg{width:100%;height:100%;display:block}
+.mbar{position:absolute;top:0;left:0;right:0;height:38px;display:flex;align-items:center;gap:14px;padding:0 16px;background:rgba(251,247,239,.82);backdrop-filter:blur(8px);border-bottom:1.5px solid var(--ink);z-index:3;font:600 14px var(--f)}
+.mlogo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:16px}
+.mlogo .mon{width:22px;height:18px;border:2px solid var(--ink);border-radius:5px;display:grid;place-items:center}.mlogo .mon i{width:9px;height:6px;background:var(--mintd);border-radius:2px}
+.mstop{color:var(--ink2)}.mclock{font:600 13px var(--mono)}
+.mbar input[type=range]{width:80px}
+.osw{position:absolute;top:52px;left:50%;transform:translateX(-50%);width:min(1340px,calc(100vw - 32px));bottom:96px;background:var(--paper);border:2px solid var(--ink);border-radius:22px;box-shadow:0 14px 0 rgba(25,24,22,.13);display:flex;flex-direction:column;overflow:hidden;z-index:2}
+.wtb{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:2px solid var(--ink);background:var(--card)}
+.wtb>i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--ink)}
+.wtb .wt{margin-left:8px;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#app .main{flex:1;overflow:auto!important;padding:4px 24px 34px;scroll-behavior:smooth}
+#app h1{font-size:clamp(28px,3vw,42px)}
+.dock{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(251,247,239,.86);backdrop-filter:blur(8px);border:1.5px solid var(--ink);border-radius:22px;z-index:4;max-width:calc(100vw - 16px)}
+.dk{width:56px;height:56px;border-radius:16px;border:1.5px solid var(--ink);display:grid;place-items:center;position:relative;background:var(--c);flex:none;transition:transform .18s cubic-bezier(.3,1.5,.5,1);padding:0}
+.dk:hover{transform:translateY(-5px) scale(1.07)}
+.dk svg{width:24px;height:24px;stroke:var(--ink);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dk .n{position:absolute;top:3px;left:5px;font:800 11px var(--mono)}
+.dk .dn{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:transparent}
+.dk .dn.v{background:var(--mintd);box-shadow:0 0 0 1.5px var(--ink)}
+.dk.on{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink);transform:translateY(-3px)}
+.dk .tip{position:fixed;transform:translate(-50%,-74px);display:none}
+.dk:hover .tip{display:block;position:absolute;left:50%;top:-34px;transform:translateX(-50%);background:var(--ink);color:var(--paper);font:600 12.5px var(--f);border-radius:8px;padding:3px 9px;white-space:nowrap}
+.dsep{width:1.5px;height:40px;background:var(--line2);flex:none}
+/* process world */
+.pw-top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.pw-cpu{display:flex;align-items:center;gap:10px;border:2px solid var(--ink);background:var(--yellow);border-radius:16px;padding:10px 14px}
+.pw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;padding:8px 2px 10px}
+.pw{border:2px solid var(--ink);border-radius:20px;background:var(--c);padding:14px 12px;display:flex;flex-direction:column;align-items:center;gap:5px;animation:bob 3s ease-in-out infinite;box-shadow:0 6px 0 rgba(25,24,22,.13);transition:box-shadow .2s}
+.pw:hover{box-shadow:0 0 0 4px var(--paper),0 0 0 6.5px var(--ink),0 10px 0 rgba(25,24,22,.13)}
+.pw b{font-size:16px}.pw .stp{margin:0}
+@keyframes bob{50%{transform:translateY(-6px)}}
+.pw-ic{width:48px;height:48px;border-radius:14px;background:rgba(255,255,255,.7);border:1.5px solid var(--ink);display:grid;place-items:center}
+.pw-ic.big{width:60px;height:60px;background:var(--c)}
+.story{margin-top:10px;background:var(--card);border-radius:16px;padding:12px 16px;min-height:96px}
+.five{border-left:6px solid var(--line2);padding:5px 10px;margin:5px 0;border-radius:6px;opacity:.55}
+.five.seen{opacity:.85}.five.on{opacity:1;border-left-color:var(--ink);background:var(--c)}
+.modal{position:fixed;inset:0;z-index:70;background:rgba(25,24,22,.35);display:grid;place-items:center;padding:16px;animation:fadein .3s}
+@keyframes fadein{from{opacity:0}}
+.dlg{width:min(640px,100%);max-height:92vh;overflow:auto;background:var(--paper);border:2px solid var(--ink);border-radius:20px;box-shadow:0 16px 0 rgba(0,0,0,.18);animation:pop .4s cubic-bezier(.3,1.4,.5,1)}
+.dlg .tbar{height:40px;display:flex;align-items:center;gap:7px;padding:0 14px;border-bottom:2px solid var(--ink);background:var(--card);font:700 14px var(--f)}
+.dlg .tbar i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink)}.dlg .tbar span{margin-left:8px}
+.dlg-b{padding:18px 22px 22px}
+.dq{display:flex;flex-wrap:wrap;gap:6px}
+.dopts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dopts .btn{justify-content:center;white-space:normal;min-height:48px}
+/* scheduling */
+.lvlist{display:flex;flex-direction:column;gap:10px}
+.lv{display:flex;align-items:center;gap:14px;border:2px solid var(--ink);border-radius:18px;background:var(--c);padding:12px 16px;text-align:left;transition:transform .15s;flex-wrap:wrap}
+.lv:hover{transform:translateX(6px)}
+.lvn{width:40px;height:40px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);display:grid;place-items:center;font:800 17px var(--f);flex:none}
+.lvt{display:flex;flex-direction:column;flex:1;min-width:160px}.lvt b{font-size:19px}
+.lvs{font-weight:700}
+.lvchip.on{background:var(--ink);color:var(--paper)}
+.rulecard{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.rulecard>div{flex:1;min-width:240px;font-size:16.5px}
+.prompt{border-radius:14px;padding:12px 16px;font-size:16.5px;background:var(--card);margin-bottom:12px;min-height:50px;border:2px solid transparent}
+.prompt.ask{background:#FFF6CF;border-color:var(--ink)}.prompt.ok{background:var(--mint)}.prompt.bad{background:#f7d0c9}
+.lanes{display:grid;gap:8px}
+.lane{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:center}
+.ll{font-weight:700;font-size:14px}.ll small{display:block;font-weight:500;color:var(--muted)}
+.lb{min-height:58px;border:1.5px dashed var(--line2);border-radius:14px;padding:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--paper)}
+.lane.cpu .lb{border:2px solid var(--ink);background:var(--yellow)}
+.pcard{border:2px solid var(--ink);border-radius:12px;background:var(--c);padding:5px 10px;display:flex;flex-direction:column;align-items:flex-start;font:12px/1.35 var(--mono);min-width:76px}
+.pcard b{font:800 16px var(--f)}
+.pcard.ask{cursor:pointer;animation:askp 1.4s ease-in-out infinite}
+@keyframes askp{50%{box-shadow:0 0 0 4px rgba(25,24,22,.18)}}
+.pcard.ask:hover{transform:translateY(-3px)}
+.pcard.right{box-shadow:0 0 0 4px var(--mintd)!important;animation:none}
+.pcard.wrong{animation:shake .4s}@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.dis h2,.card.mint h2{font-size:21px}
+@media (max-width:820px){.dock{overflow-x:auto;scrollbar-width:none}.dk:hover .tip{display:none}.osw{top:44px;bottom:84px;width:calc(100vw - 12px);border-radius:16px}.mbar{height:34px;padding:0 10px}.mbar .lab,.mstop{display:none}.dk{width:46px;height:46px;border-radius:13px}.dk svg{width:20px;height:20px}#app .main{padding:4px 12px 30px}.lane{grid-template-columns:minmax(0,1fr)}.dopts{grid-template-columns:minmax(0,1fr)}}
+/* ---- CFS vs EEVDF stop ---- */
+.tex{font-family:"STIX Two Text","STIX Two Math","Cambria Math","Latin Modern Math",Georgia,"Times New Roman",serif;font-size:1.2em;line-height:1.55;white-space:nowrap;color:var(--ink)}
+.tex i{font-style:italic}.tex .mt{font-style:normal}
+.tex .mo{margin:0 .24em}
+.tex sub,.tex sup{font-size:.7em;line-height:0}
+.tex.d{display:block;text-align:center;padding:8px 6px;overflow-x:auto}
+.tex .mf{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 .14em;font-size:.96em}
+.tex .mf>.mn{padding:0 .28em .1em;border-bottom:1.3px solid currentColor}
+.tex .mf>.md{padding:.1em .28em 0}
+.tex .ml{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.1;margin:0 .1em}
+.tex .ml .mu,.tex .ml .mw{font-size:.68em}.tex .ml .mu:empty,.tex .ml .mw:empty{display:none}
+.tex .mb.big{font-size:1.45em;line-height:1}
+.tex .mss{display:inline-flex;flex-direction:column;vertical-align:-.5em;font-size:.7em;line-height:1.05;margin-left:.05em}
+.tex .mss sup,.tex .mss sub{font-size:1em;line-height:1.05}
+.tex .mp{display:inline-block;transform:scaleY(1.75);margin:0 .08em;font-weight:300}
+.tex .sp1{display:inline-block;width:.17em}.tex .sp2{display:inline-block;width:.3em}.tex .sp4{display:inline-block;width:1.1em}.tex .sp8{display:inline-block;width:2.2em}
+.fcard{background:var(--paper);border:1.5px solid var(--ink);border-radius:14px;padding:6px 10px;margin:10px 0}
+.fcard.fs .flab{font:700 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:8px 0 -2px}
+.cfctl{padding:14px 16px}
+.cft input{width:64px;padding:4px 6px;border:1.5px solid var(--line2);border-radius:8px;background:var(--paper);font:600 13px var(--mono);color:var(--ink)}
+.cft input.nm{width:92px}
+.cft .x{border:0;background:none;font:700 18px var(--f);cursor:pointer;color:var(--muted)}
+.dotc{display:inline-block;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink);margin-right:7px;vertical-align:-1px}
+.cfleg{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.qp{display:inline-flex;align-items:center;gap:6px;background:var(--c);border:1.5px solid var(--ink);border-radius:999px;padding:3px 11px;font:700 12px var(--mono)}
+.qp small{font:500 11px var(--mono);opacity:.75}
+.qp.off{opacity:.45;border-style:dashed}.qp.cur{box-shadow:0 0 0 3px var(--yellow)}
+.cfp{margin-top:14px}.cfp .cardhead{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.cfg{position:relative;height:54px;border:1.5px solid var(--ink);border-radius:12px;background:var(--paper);overflow:hidden}
+.cfs{position:absolute;top:0;bottom:0;background:var(--c);border-right:1.5px solid var(--ink);display:grid;place-items:center;font:700 12px var(--mono);overflow:hidden;white-space:nowrap}
+.cfv{position:absolute;top:0;bottom:0;right:0;background:repeating-linear-gradient(135deg,#f3ebdb 0 6px,#fbf7ef 6px 12px)}
+.cfn{position:absolute;top:0;bottom:0;width:3px;background:var(--ink);margin-left:-1px}
+.cfk{position:relative;height:20px;font:500 11px var(--mono);color:var(--muted)}.cfk span{position:absolute;transform:translateX(-50%);top:3px}
+.cfwhy{margin:6px 0 8px;min-height:30px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cfq{margin-bottom:10px}.qrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;min-height:28px}
+tr.hl td{background:#fdf0b8}
+.shb{display:flex;align-items:center;gap:8px;font:500 12px var(--mono);white-space:nowrap}
+.shb .bar{position:relative;width:110px;height:12px;border:1.5px solid var(--ink);border-radius:6px;background:var(--paper)}
+.shb .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}.shb .bar b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.score{max-width:460px}.score td.cfw{background:var(--mint);font-weight:700}
+@media(max-width:700px){.cft input{width:52px}.cft input.nm{width:76px}.shb .bar{width:70px}}
+
+.stat .k svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.flip{min-height:190px}
+
+</style></head><body>
+<div id="scene" aria-label="A sunny study desk with a beige computer">
+ <div id="sceneWrap">
+ <svg id="sceneSvg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Desk scene">
+  <defs>
+   <pattern id="holes" width="44" height="44" patternUnits="userSpaceOnUse"><circle cx="22" cy="22" r="5" fill="#4C9FB0"/><circle cx="22" cy="21" r="5" fill="#3E8E9F" opacity=".5"/></pattern>
+   <linearGradient id="wallG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5DB2C4"/><stop offset=".6" stop-color="#74C6D2"/><stop offset="1" stop-color="#8ED3DA"/></linearGradient>
+   <linearGradient id="deskG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9AD2CF"/><stop offset="1" stop-color="#BDE6E0"/></linearGradient>
+   <linearGradient id="beige" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5EEDD"/><stop offset="1" stop-color="#E3D7BE"/></linearGradient>
+   <linearGradient id="beige2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E9DFC8"/><stop offset=".5" stop-color="#F6EFDF"/><stop offset="1" stop-color="#DCCFB3"/></linearGradient>
+   <linearGradient id="scr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A7E6CD"/><stop offset="1" stop-color="#6FCBAA"/></linearGradient>
+   <radialGradient id="vign" cx=".5" cy=".5" r=".7"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#05302A" stop-opacity=".28"/></radialGradient>
+   <linearGradient id="beam" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF8DC" stop-opacity=".55"/><stop offset="1" stop-color="#FFF8DC" stop-opacity="0"/></linearGradient>
+   <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#2F8F6E" stroke-opacity=".18"/></pattern>
+   <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="8"/></filter>
+  </defs>
+
+  <!-- WALL -->
+  <g class="layer" data-d="6">
+   <rect x="-80" y="-60" width="1760" height="720" fill="url(#wallG)"/>
+   <rect x="-80" y="-60" width="1760" height="720" fill="url(#holes)" opacity=".9"/>
+   <!-- window + blinds -->
+   <rect x="1400" y="-20" width="260" height="640" fill="#F1F7F2"/>
+   <g stroke="#CFE2DC" stroke-width="7">
+    <line x1="1400" y1="20" x2="1660" y2="20"/><line x1="1400" y1="60" x2="1660" y2="60"/><line x1="1400" y1="100" x2="1660" y2="100"/><line x1="1400" y1="140" x2="1660" y2="140"/><line x1="1400" y1="180" x2="1660" y2="180"/><line x1="1400" y1="220" x2="1660" y2="220"/><line x1="1400" y1="260" x2="1660" y2="260"/><line x1="1400" y1="300" x2="1660" y2="300"/><line x1="1400" y1="340" x2="1660" y2="340"/><line x1="1400" y1="380" x2="1660" y2="380"/><line x1="1400" y1="420" x2="1660" y2="420"/><line x1="1400" y1="460" x2="1660" y2="460"/><line x1="1400" y1="500" x2="1660" y2="500"/><line x1="1400" y1="540" x2="1660" y2="540"/><line x1="1400" y1="580" x2="1660" y2="580"/>
+   </g>
+   <rect x="1388" y="-20" width="16" height="640" fill="#E4EFEA"/>
+   <!-- pinned papers -->
+   <g transform="rotate(-4 120 80)"><rect x="40" y="18" width="170" height="120" rx="4" fill="#FDFBF4"/><rect x="58" y="36" width="70" height="10" rx="3" fill="#4A6FCC"/><g stroke="#C9C1AE" stroke-width="4"><line x1="58" y1="62" x2="190" y2="62"/><line x1="58" y1="78" x2="170" y2="78"/><line x1="58" y1="94" x2="185" y2="94"/><line x1="58" y1="110" x2="150" y2="110"/></g><circle cx="125" cy="24" r="7" fill="#E5604F"/></g>
+   <g transform="rotate(3 330 70)"><rect x="250" y="10" width="150" height="110" rx="4" fill="#FFFDF6"/><text x="268" y="52" font-family="IBM Plex Mono,monospace" font-size="17" fill="#2b2a26">pid = fork();</text><text x="268" y="78" font-family="IBM Plex Mono,monospace" font-size="15" fill="#7a746a">if(pid==0) ...</text><circle cx="325" cy="17" r="7" fill="#F7DA6A" stroke="#8a6d00" stroke-width="1"/></g>
+   <g transform="rotate(-2 1180 60)"><rect x="1080" y="12" width="190" height="130" rx="4" fill="#FDFBF4"/><text x="1098" y="44" font-family="Caveat,cursive" font-size="24" fill="#2b2a26">to-do before viva</text><text x="1098" y="74" font-family="Caveat,cursive" font-size="21" fill="#4A6FCC">✓ banker's</text><text x="1098" y="98" font-family="Caveat,cursive" font-size="21" fill="#4A6FCC">✓ LRU vs FIFO</text><text x="1098" y="122" font-family="Caveat,cursive" font-size="21" fill="#D8558F">? belady</text><circle cx="1175" cy="18" r="7" fill="#4A6FCC"/></g>
+   <g transform="rotate(5 1330 190)"><rect x="1280" y="150" width="104" height="96" rx="3" fill="#F7DA6A"/><text x="1292" y="190" font-family="Caveat,cursive" font-size="23" fill="#2b2a26">P(S);</text><text x="1292" y="220" font-family="Caveat,cursive" font-size="23" fill="#2b2a26">V(S);</text></g>
+   <g transform="rotate(-6 1310 300)"><rect x="1262" y="256" width="98" height="92" rx="3" fill="#F5B8D4"/><text x="1274" y="298" font-family="Caveat,cursive" font-size="22" fill="#2b2a26">no cycles</text><text x="1274" y="326" font-family="Caveat,cursive" font-size="22" fill="#2b2a26">pls :)</text></g>
+   <!-- title poster -->
+   <g transform="rotate(-1.2 800 70)">
+    <rect x="565" y="14" width="470" height="104" rx="6" fill="#FFFDF7"/>
+    <rect x="565" y="14" width="470" height="104" rx="6" fill="none" stroke="#191816" stroke-width="2.5"/>
+    <text x="800" y="64" text-anchor="middle" font-family="Schibsted Grotesk,system-ui,sans-serif" font-weight="800" font-size="40" fill="#191816" letter-spacing="-1.5">tinykernel</text>
+    <text x="800" y="98" text-anchor="middle" font-family="Caveat,cursive" font-size="25" fill="#4A6FCC">an operating system you can poke</text>
+    <circle cx="590" cy="30" r="7" fill="#E5604F"/><circle cx="1010" cy="30" r="7" fill="#3FA673"/>
+   </g>
+   <!-- plant shelf top-left -->
+   <rect x="60" y="250" width="220" height="14" rx="4" fill="#E9E2CF"/>
+   <rect x="60" y="262" width="220" height="8" fill="#000" opacity=".12"/>
+   <g class="leaf"><path d="M150 205 C140 150 132 120 120 92 C150 120 160 160 162 205Z" fill="#3FA06A"/><path d="M165 205 C168 150 178 110 196 80 C190 130 182 170 178 205Z" fill="#59B77E"/><path d="M178 205 C190 170 205 150 230 130 C215 160 200 185 190 205Z" fill="#2F8A56"/><path d="M140 205 C125 175 110 160 90 150 C110 175 122 192 130 205Z" fill="#4FAE75"/></g>
+   <path d="M120 200 H220 L210 250 H130Z" fill="#FDFBF4"/><path d="M120 200 H220 L218 212 H122Z" fill="#E4DBC7"/>
+   <!-- light beams -->
+   <polygon points="1400,0 1560,0 900,660 620,660" fill="url(#beam)" opacity=".55"/>
+   <polygon points="1600,90 1640,140 1150,660 1020,660" fill="url(#beam)" opacity=".35"/>
+  </g>
+
+  <!-- DESK -->
+  <g class="layer" data-d="10">
+   <rect x="-80" y="600" width="1760" height="175" fill="url(#deskG)"/>
+   <rect x="-80" y="600" width="1760" height="6" fill="#000" opacity=".08"/>
+   <rect x="-80" y="772" width="1760" height="20" fill="#E8F5EF"/>
+   <rect x="-80" y="792" width="1760" height="140" fill="#5BA7AD"/>
+   <rect x="-80" y="792" width="1760" height="10" fill="#000" opacity=".12"/>
+  </g>
+
+  <!-- LEFT CABINET + CALENDAR + LAMP -->
+  <g class="layer" data-d="14">
+   <ellipse cx="225" cy="640" rx="140" ry="12" fill="#000" opacity=".12"/>
+   <rect x="110" y="380" width="230" height="258" rx="14" fill="#9AD7B4"/>
+   <rect x="110" y="380" width="230" height="14" rx="7" fill="#B8E7CB"/>
+   <rect x="128" y="404" width="194" height="98" rx="8" fill="#7CC69D"/>
+   <rect x="128" y="516" width="194" height="104" rx="8" fill="#7CC69D"/>
+   <rect x="140" y="444" width="60" height="58" fill="#F5EEDD"/><rect x="206" y="430" width="22" height="72" fill="#F5B8D4"/><rect x="232" y="438" width="20" height="64" fill="#B9CDF4"/><rect x="256" y="426" width="24" height="76" fill="#F7DA6A"/>
+   <circle cx="175" cy="568" r="26" fill="#F5B8D4"/><circle cx="175" cy="568" r="16" fill="#FDFBF4"/><text x="175" y="574" text-anchor="middle" font-size="15" font-family="IBM Plex Mono,monospace" font-weight="700" fill="#191816">PID</text>
+   <circle cx="262" cy="574" r="22" fill="#F7DA6A"/><path d="M252 572 q10 10 20 0" stroke="#191816" stroke-width="3" fill="none"/><circle cx="255" cy="566" r="2.5" fill="#191816"/><circle cx="269" cy="566" r="2.5" fill="#191816"/>
+   <!-- calendar -->
+   <g>
+    <rect x="132" y="296" width="140" height="86" rx="8" fill="#E5604F"/>
+    <rect x="142" y="312" width="120" height="62" rx="5" fill="#FDFBF4"/>
+    <text id="calMon" x="202" y="332" text-anchor="middle" font-family="Schibsted Grotesk,sans-serif" font-size="13" font-weight="700" fill="#E5604F">DEC</text>
+    <text id="calDay" x="202" y="366" text-anchor="middle" font-family="Schibsted Grotesk,sans-serif" font-size="30" font-weight="800" fill="#191816">01</text>
+    <g fill="#5d5a52"><rect x="158" y="288" width="6" height="18" rx="3"/><rect x="182" y="288" width="6" height="18" rx="3"/><rect x="216" y="288" width="6" height="18" rx="3"/><rect x="240" y="288" width="6" height="18" rx="3"/></g>
+   </g>
+   <!-- lamp -->
+   <ellipse cx="420" cy="690" rx="62" ry="13" fill="#000" opacity=".15"/>
+   <ellipse cx="420" cy="680" rx="54" ry="14" fill="#2a2925"/>
+   <path d="M418 678 L392 470 L470 330" stroke="#2a2925" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+   <circle cx="392" cy="470" r="11" fill="#3a3833"/>
+   <g transform="rotate(32 470 330)"><path d="M440 312 L520 312 L548 372 L412 372Z" fill="#2a2925"/><ellipse cx="480" cy="372" rx="68" ry="10" fill="#FFF3C4"/></g>
+   <polygon points="430,390 545,350 640,640 420,640" fill="#FFF6CF" opacity=".18"/>
+  </g>
+
+  <!-- MONITOR + CASE -->
+  <g class="layer" data-d="18">
+   <ellipse cx="800" cy="694" rx="250" ry="16" fill="#000" opacity=".16"/>
+   <!-- case -->
+   <rect x="595" y="555" width="410" height="136" rx="10" fill="url(#beige)"/>
+   <rect x="595" y="555" width="410" height="10" rx="5" fill="#FBF6EA"/>
+   <rect x="830" y="600" width="140" height="14" rx="4" fill="#cdbf9f"/><rect x="838" y="605" width="124" height="4" fill="#5d5a52"/>
+   <rect x="830" y="630" width="140" height="10" rx="3" fill="#d8ccb0"/>
+   <circle cx="760" cy="650" r="13" fill="#F7DA6A" stroke="#8a6d00" stroke-width="1.5"/><path d="M753 651 q7 7 14 0" stroke="#191816" stroke-width="2" fill="none"/><circle cx="756" cy="646" r="1.8" fill="#191816"/><circle cx="764" cy="646" r="1.8" fill="#191816"/>
+   <text x="620" y="590" font-family="IBM Plex Mono,monospace" font-size="11" fill="#8f8572" letter-spacing="1">TK-486 · 640K</text>
+   <circle cx="985" cy="670" r="5" fill="#3FA673"/><circle cx="985" cy="670" r="9" fill="#3FA673" opacity=".25" class="blink"/>
+   <!-- stand -->
+   <path d="M700 520 L900 520 L930 560 L670 560Z" fill="#DCCFB3"/>
+   <!-- monitor body -->
+   <rect x="548" y="132" width="504" height="398" rx="34" fill="url(#beige2)"/>
+   <rect x="548" y="132" width="504" height="398" rx="34" fill="none" stroke="#cdbf9f" stroke-width="3"/>
+   <rect x="580" y="160" width="440" height="318" rx="26" fill="#D6CAB0"/>
+   <g class="screenHot" id="screenHot">
+    <rect id="screenRect" x="600" y="176" width="400" height="286" rx="20" fill="url(#scr)"/>
+    <rect x="600" y="176" width="400" height="286" rx="20" fill="url(#grid)"/>
+    <!-- screen UI -->
+    <rect x="622" y="196" width="112" height="78" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <circle cx="678" cy="235" r="24" fill="none" stroke="#2F8F6E" stroke-width="2"/>
+    <line id="hHand" x1="678" y1="235" x2="678" y2="220" stroke="#1f4f3a" stroke-width="3" stroke-linecap="round"/>
+    <line id="mHand" x1="678" y1="235" x2="694" y2="235" stroke="#1f4f3a" stroke-width="2" stroke-linecap="round"/>
+    <rect x="752" y="196" width="226" height="42" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <text x="865" y="224" text-anchor="middle" font-family="VT323,monospace" font-size="24" fill="#1f4f3a" textLength="196" lengthAdjust="spacingAndGlyphs">tinykernel · sem 3</text>
+    <rect x="752" y="248" width="226" height="74" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <text id="scrClock" x="865" y="302" text-anchor="middle" font-family="VT323,monospace" font-size="58" fill="#1f4f3a">10:58</text>
+    <rect x="622" y="286" width="112" height="36" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <rect x="632" y="300" width="70" height="8" rx="3" fill="#2F8F6E"/>
+    <rect x="622" y="336" width="356" height="14" rx="7" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <rect id="scrBar" x="625" y="339" width="150" height="8" rx="4" fill="#2F8F6E"/>
+    <rect x="622" y="364" width="80" height="56" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <rect x="712" y="364" width="80" height="56" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <rect x="802" y="364" width="176" height="56" rx="6" fill="#E9FAF2" stroke="#2F8F6E" stroke-width="2"/>
+    <text x="890" y="398" text-anchor="middle" font-family="VT323,monospace" font-size="23" fill="#1f4f3a" textLength="150" lengthAdjust="spacingAndGlyphs">click to boot_</text>
+    <circle cx="642" cy="392" r="8" fill="#F5B8D4"/><circle cx="662" cy="392" r="8" fill="#F7DA6A"/><circle cx="682" cy="392" r="8" fill="#B9CDF4"/>
+    <rect x="726" y="380" width="52" height="8" rx="3" fill="#2F8F6E"/><rect x="726" y="396" width="36" height="8" rx="3" fill="#2F8F6E" opacity=".6"/>
+    <rect x="600" y="176" width="400" height="286" rx="20" fill="url(#vign)"/>
+    <path d="M620 196 Q700 182 820 186" stroke="#fff" stroke-opacity=".5" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <rect class="scrGlow" x="596" y="172" width="408" height="294" rx="22" fill="none" stroke="#FFF6B0" stroke-width="5"/>
+   </g>
+   <circle cx="990" cy="500" r="6" fill="#3FA673"/>
+   <rect x="610" y="494" width="70" height="8" rx="4" fill="#cdbf9f"/>
+   <!-- sticky on monitor -->
+   <g transform="rotate(8 1050 170)"><rect x="1018" y="140" width="86" height="80" rx="3" fill="#B9CDF4"/><text x="1028" y="176" font-family="Caveat,cursive" font-size="21" fill="#191816">RR q=2</text><text x="1028" y="202" font-family="Caveat,cursive" font-size="21" fill="#191816">avg WT?</text></g>
+  </g>
+
+  <!-- RIGHT SHELF -->
+  <g class="layer" data-d="15">
+   <ellipse cx="1240" cy="612" rx="130" ry="10" fill="#000" opacity=".12"/>
+   <rect x="1120" y="380" width="240" height="228" rx="14" fill="#A4DDB9"/>
+   <rect x="1136" y="398" width="208" height="96" rx="8" fill="#86CDA2"/>
+   <rect x="1136" y="506" width="208" height="90" rx="8" fill="#86CDA2"/>
+   <rect x="1146" y="438" width="150" height="20" rx="3" fill="#E5604F"/><rect x="1150" y="460" width="160" height="18" rx="3" fill="#F7DA6A"/><rect x="1144" y="480" width="170" height="14" rx="3" fill="#B9CDF4"/>
+   <text x="1156" y="453" font-family="Schibsted Grotesk,sans-serif" font-size="11" font-weight="700" fill="#fff">OPERATING SYSTEM CONCEPTS</text>
+   <!-- pencil cup -->
+   <rect x="1250" y="530" width="58" height="66" rx="6" fill="#D6D3CC"/><g stroke="#8f8b82" stroke-width="2"><line x1="1258" y1="530" x2="1258" y2="596"/><line x1="1270" y1="530" x2="1270" y2="596"/><line x1="1282" y1="530" x2="1282" y2="596"/><line x1="1294" y1="530" x2="1294" y2="596"/></g>
+   <line x1="1262" y1="530" x2="1250" y2="488" stroke="#E5604F" stroke-width="6" stroke-linecap="round"/><line x1="1280" y1="530" x2="1284" y2="480" stroke="#4A6FCC" stroke-width="6" stroke-linecap="round"/><line x1="1296" y1="530" x2="1316" y2="492" stroke="#F7DA6A" stroke-width="6" stroke-linecap="round"/>
+   <!-- yellow speaker -->
+   <rect x="1150" y="526" width="74" height="70" rx="12" fill="#F7DA6A"/><circle cx="1187" cy="561" r="20" fill="#E8C53F"/><circle cx="1187" cy="561" r="9" fill="#B98A06"/>
+   <!-- plant on top -->
+   <path d="M1180 380 h70 l-8 -50 h-54z" fill="#FDFBF4"/>
+   <g class="leaf"><path d="M1215 334 c-30 -20 -40 -50 -36 -70 c20 16 34 40 40 70z" fill="#8ACB5E"/><path d="M1215 334 c26 -24 36 -50 30 -78 c-22 18 -30 46 -34 78z" fill="#A6DA6E"/><path d="M1215 334 c4 -30 0 -56 -6 -80 c16 22 16 50 10 80z" fill="#76B84A"/></g>
+  </g>
+
+  <!-- FOREGROUND -->
+  <g class="layer" data-d="26">
+   <!-- keyboard -->
+   <path d="M560 712 L1040 712 L1066 784 L534 784Z" fill="#DCCFB3"/>
+   <path d="M566 706 L1034 706 L1058 774 L542 774Z" fill="url(#beige)"/>
+   <g fill="#FBF6EA" stroke="#cdbf9f" stroke-width="1.5" id="keys"></g>
+   <!-- mouse -->
+   <path d="M1110 730 q40 -26 70 0 q10 30 -35 38 q-45 -8 -35 -38z" fill="#F5EEDD" stroke="#cdbf9f" stroke-width="2"/>
+   <line x1="1145" y1="712" x2="1145" y2="730" stroke="#cdbf9f" stroke-width="2"/>
+   <!-- mug -->
+   <ellipse cx="470" cy="764" rx="50" ry="10" fill="#000" opacity=".15"/>
+   <path d="M432 690 h76 v62 q0 14 -14 14 h-48 q-14 0 -14 -14z" fill="#F5B8D4"/>
+   <path d="M508 704 q24 0 24 22 q0 22 -24 22" stroke="#F5B8D4" stroke-width="9" fill="none"/>
+   <ellipse cx="470" cy="690" rx="38" ry="7" fill="#7a4a2a"/>
+   <text x="470" y="736" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="700" font-size="14" fill="#191816">sudo</text>
+   <path class="steam" d="M458 678 q-10 -14 0 -26 q10 -12 0 -24" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+   <path class="steam s2" d="M474 678 q-10 -14 0 -26 q10 -12 0 -24" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+   <path class="steam s3" d="M490 678 q-10 -14 0 -26 q10 -12 0 -24" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+   <!-- headphones -->
+   <path d="M190 742 q70 -110 150 -10" stroke="#2a2925" stroke-width="12" fill="none" stroke-linecap="round"/>
+   <rect x="170" y="726" width="44" height="54" rx="18" fill="#2a2925"/><rect x="318" y="722" width="44" height="54" rx="18" fill="#2a2925"/>
+   <rect x="178" y="734" width="28" height="38" rx="12" fill="#4a4740"/><rect x="326" y="730" width="28" height="38" rx="12" fill="#4a4740"/>
+   <!-- watermelons -->
+   <ellipse cx="1290" cy="736" rx="118" ry="22" fill="#2a2925"/>
+   <ellipse cx="1290" cy="728" rx="110" ry="18" fill="#3a3833"/>
+   <g id="melons"></g>
+   <!-- gamepad -->
+   <path d="M1020 806 q20 -26 60 -18 q40 -8 60 18 q14 30 -14 34 q-16 0 -26 -14 h-40 q-10 14 -26 14 q-28 -4 -14 -34z" fill="#F5EEDD" stroke="#cdbf9f" stroke-width="2"/>
+   <circle cx="1052" cy="812" r="5" fill="#4A6FCC"/><circle cx="1110" cy="808" r="5" fill="#E5604F"/><circle cx="1122" cy="818" r="5" fill="#3FA673"/>
+  </g>
+ </svg>
+ </div>
+ <div class="tag">OSPP · Semester 3<small>a playable syllabus</small></div>
+ <div class="hint"><span>Lean in and boot the computer</span><kbd>Enter</kbd><button id="enterBtn">Power on</button></div>
+</div>
+
+<div id="boot" aria-live="polite"><div id="bootLines"></div><div class="bar"><i id="bootBar"></i></div><button class="skip" id="skipBoot">Skip boot</button></div>
+<div id="flash"></div>
+
+<div id="cine" aria-label="Intro animation"></div>
+<div id="app"><div id="wall2"></div><header class="mbar" id="mbar"></header><div class="osw"><div class="wtb" id="wtb"></div><main class="main" id="main"></main></div><nav class="dock" id="dock"></nav></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+/* ================= CORE ================= */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const PC=['#F5B8D4','#F7DA6A','#B9CDF4','#BDE7CF','#F9C9A7','#D9CBF4','#A9DFE0','#F4A99B','#E3E58F','#C7D8C1'];
+const pcol=i=>PC[(i-1+PC.length*10)%PC.length];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const fmt=x=>Number.isInteger(x)?String(x):x.toFixed(2);
+let timers=[],cleanups=[];
+const every=(fn,ms)=>{const id=setInterval(fn,ms);timers.push(id);return id};
+const later=(fn,ms)=>{const id=setTimeout(fn,ms);timers.push(id);return id};
+function stopAll(){timers.forEach(t=>{clearInterval(t);clearTimeout(t)});timers=[];cleanups.forEach(f=>{try{f()}catch(e){}});cleanups=[]}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('on'),2400)}
+function flash(el,ok=true){if(!el)return;el.classList.remove('flashok','flashbad');void el.offsetWidth;el.classList.add(ok?'flashok':'flashbad')}
+const store={get(k,d){try{const v=localStorage.getItem('tk_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('tk_'+k,JSON.stringify(v))}catch(e){}}};
+const speed={v:store.get('speed',1)};
+
+/* FLIP animation for keyed children */
+function flip(root,render){
+  const before=new Map();$$('[data-k]',root).forEach(e=>before.set(e.dataset.k,e.getBoundingClientRect()));
+  render();
+  $$('[data-k]',root).forEach(e=>{const b=before.get(e.dataset.k);const a=e.getBoundingClientRect();
+    if(b){const dx=b.left-a.left,dy=b.top-a.top;if(dx||dy)e.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:480,easing:'cubic-bezier(.3,.7,.2,1)'})}
+    else e.animate([{transform:'scale(.3)',opacity:0},{transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.3,1.4,.5,1)'})});
+}
+function logTo(el,html){if(!el)return;const d=document.createElement('div');const t=new Date();d.innerHTML=`<span class="t">${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}</span>${html}`;el.prepend(d);while(el.children.length>80)el.lastChild.remove()}
+
+const ICON={
+ home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+ boot:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+ proc:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M6 9v2a3 3 0 0 0 3 3h0M18 9v2a3 3 0 0 1-3 3"/>',
+ thread:'<path d="M4 6c4 0 4 12 8 12s4-12 8-12"/><path d="M4 12h16"/>',
+ cpu:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+ sync:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ dead:'<path d="M7 7h10v10H7z"/><path d="M3 3l4 4M21 3l-4 4M3 21l4-4M21 21l-4-4"/>',
+ mem:'<rect x="3" y="7" width="18" height="10" rx="1"/><path d="M7 7v10M11 7v10M15 7v10M6 17v3M18 17v3"/>',
+ vm:'<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><path d="M11 7h4a2 2 0 0 1 2 2v4"/>',
+ file:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+ disk:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v4"/>',
+ linux:'<path d="M4 17l6-5-6-5M12 19h8"/>',
+ life:'<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
+ quiz:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
+ play:'<path d="M7 5l12 7-12 7z"/>',pause:'<path d="M8 5v14M16 5v14"/>',step:'<path d="M6 5l9 7-9 7zM18 5v14"/>',reset:'<path d="M4 12a8 8 0 1 0 3-6.3M4 4v4h4"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'
+};
+const ic=n=>`<svg viewBox="0 0 24 24">${ICON[n]||''}</svg>`;
+
+/* chapter registry */
+const CH=[
+ {id:'home',no:'',t:'Route map',u:'',icon:'home',c:'var(--paper)'},
+ {id:'processes',no:'1',t:'Processes',u:'The journey',icon:'life',c:'var(--mint)',d:'A computer full of live processes — pick one and follow it through the five states.'},
+ {id:'cpu',no:'2',t:'CPU scheduling',u:'The journey',icon:'cpu',c:'var(--yellow)',d:'Play the scheduler: FCFS → SJF → SRTF → Priority → Round Robin, and why each one was invented.'},
+ {id:'cfs',no:'3',t:'CFS vs EEVDF',u:'The journey',icon:'thread',c:'var(--peach)',d:'What your laptop actually runs: weights, virtual runtime, lag and deadlines — CFS and EEVDF side by side.'},
+];
+const MOD={};
+let visited=new Set(store.get('visited',[]));
+
+function buildSide(){
+  let html=`<button class="logo" data-go="home"><span class="mon"><i></i></span>tinykernel</button>`;let g='';
+  CH.forEach(c=>{if(c.u!==g){g=c.u;if(g)html+=`<div class="grp">${g}</div>`}
+    html+=`<button class="nav" data-go="${c.id}" id="nav-${c.id}">${ic(c.icon)}<span>${c.t}</span>${c.id!=='home'?`<span class="dn ${visited.has(c.id)?'v':''}"></span>`:''}</button>`});
+  html+=`<div class="foot">Speed of animations<div class="row" style="margin-top:6px"><input type="range" id="spd" min="0.5" max="3" step="0.5" value="${speed.v}" style="width:100%;accent-color:#BDE7CF" aria-label="Animation speed"></div><button id="backDesk">← Back to the desk</button></div>`;
+  $('#side').innerHTML=html;
+  $('#side').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
+  $('#spd').addEventListener('input',e=>{speed.v=+e.target.value;store.set('speed',speed.v)});
+  $('#backDesk').addEventListener('click',backToDesk);
+}
+function go(id){if(location.hash.slice(1)!==id)location.hash=id;else route()}
+function route(){
+  const id=(location.hash.slice(1)||'home');const c=CH.find(x=>x.id===id)||CH[0];
+  stopAll();$$('.nav').forEach(n=>n.classList.toggle('on',n.dataset.go===c.id));
+  if(c.id!=='home'){visited.add(c.id);store.set('visited',[...visited]);const d=$(`#nav-${c.id} .dn`);if(d)d.classList.add('v')}
+  const m=$('#main');m.scrollTop=0;
+  m.innerHTML=topbar(c)+`<div id="view"></div>`;
+  try{MOD[c.id](($('#view')),c)}catch(err){console.error(err);$('#view').innerHTML='<div class="card pink">Something broke in this chapter: '+esc(err.message)+'</div>'}
+  const i=CH.indexOf(c),nx=CH[i+1];if(c.id!=='home'&&nx){const f=document.createElement('div');f.className='upnext';f.innerHTML=`<div style="flex:1;min-width:220px"><div class="note">up next${nx.no&&nx.no!=='★'?' · stage '+nx.no:''}</div><div class="t">${nx.t}</div><div class="small">${nx.d}</div></div><button class="btn dark" onclick="go('${nx.id}')">Continue →</button>`;$('#main').appendChild(f)}
+  $('#nav-'+c.id)?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function topbar(c){
+  const i=CH.indexOf(c),nx=CH[i+1];
+  return `<div class="top"><div class="crumb"><span class="dot">${ic(c.icon)}</span><span>${c.no&&c.no!=='★'?'Stage '+c.no+' of 7':'tinykernel'}</span><b>${c.t}</b>
+  <span class="chips"><span class="chip">OSPP</span></span></div>
+  ${nx?`<button class="btn dark" onclick="go('${nx.id}')">Next: ${nx.t} →</button>`:''}</div>`;
+}
+/* page header + guided lesson strip */
+function page(v,{title,lede,steps,body}){
+  v.innerHTML=`<h1>${title}</h1><p class="lede">${lede}</p>${steps?`<div class="steps" id="steps"></div><div class="card yellow" id="guide" style="margin-bottom:14px;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"></div>`:''}<div id="body">${body||''}</div>`;
+  if(steps){let k=0;const S=$('#steps',v),G=$('#guide',v);
+    const draw=()=>{S.innerHTML=steps.map((s,i)=>`<button class="step ${i===k?'on':''} ${i<k?'done':''}" data-i="${i}"><b>${i+1}</b>${s.t}</button>`).join('');
+      G.innerHTML=`<div style="flex:1;min-width:240px"><div class="note" style="font-size:24px;margin-bottom:2px">step ${k+1} of ${steps.length} — ${steps[k].t}</div><div>${steps[k].say}</div></div><div class="row"><button class="btn" ${k?'':'disabled'} data-m="-1">← Back</button><button class="btn dark" data-m="1">${k<steps.length-1?'Next step →':'Done ✓'}</button></div>`;
+      if(steps[k].go)try{steps[k].go()}catch(e){}};
+    S.addEventListener('click',e=>{const b=e.target.closest('.step');if(b){k=+b.dataset.i;draw()}});
+    G.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;const m=+b.dataset.m;if(m>0&&k===steps.length-1){toast('Chapter done — try the next one from the top-right button');return}k=Math.max(0,Math.min(steps.length-1,k+m));draw();S.children[k].scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})});
+    v._drawSteps=draw;setTimeout(draw,0);
+  }
+  return $('#body',v);
+}
+function tabs(root,list,onPick,start=0){
+  root.innerHTML=`<div class="tabs">${list.map((t,i)=>`<button class="tab ${i===start?'on':''}" data-i="${i}">${t}</button>`).join('')}</div><div class="tabbody"></div>`;
+  const body=$('.tabbody',root);
+  let cur=-1;const pick=i=>{if(i===cur)return;cur=i;stopAll();$$('.tab',root).forEach((b,j)=>b.classList.toggle('on',i===j));onPick(i,body)};
+  root.firstChild.addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)pick(+b.dataset.i)});
+  pick(start);return pick;
+}
+function exam(t){return `<div class="exam"><b>exam tip</b>${t}</div>`}
+function seg(name,opts,cur){return `<div class="seg" data-seg="${name}">${opts.map(o=>`<button data-v="${o[0]}" class="${o[0]===cur?'on':''}">${o[1]}</button>`).join('')}</div>`}
+function onSeg(root,name,fn){const s=$(`[data-seg="${name}"]`,root);s.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('button',s).forEach(x=>x.classList.toggle('on',x===b));fn(b.dataset.v)})}
+function bars(rows,unit=''){const mx=Math.max(...rows.map(r=>r.v),1);const best=Math.min(...rows.map(r=>r.v));
+  return `<div class="bars">${rows.map(r=>`<div class="br ${r.v===best?'best':''}"><span>${r.k}</span><div class="tr"><div class="fl" style="width:${Math.max(2,r.v/mx*100)}%;--c:${r.c||'var(--blue)'}"></div></div><b>${fmt(r.v)}${unit}</b></div>`).join('')}</div>`}
+
+/* ===== desktop-world shell (overrides) ===== */
+const NSTOPS=CH.filter(c=>c.no&&c.no!=='★').length;
+function buildSide(){
+  $('#dock').innerHTML=CH.map(c=>`<button class="dk nav" data-go="${c.id}" id="nav-${c.id}" style="--c:${c.c}" aria-label="${c.t}">${ic(c.icon)}${c.no?`<span class="n">${c.no}</span>`:''}<span class="dn ${visited.has(c.id)?'v':''}"></span><span class="tip">${c.t}</span></button>`).join('')+`<span class="dsep"></span><button class="dk" id="backDesk" style="--c:var(--card)" aria-label="Back to the desk"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.3 7.5a8 8 0 1 0 11.4 0"/></svg><span class="tip">Back to the desk</span></button>`;
+  $('#wall2').innerHTML=`<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F9E3C9"/><stop offset="1" stop-color="#F5D6E4"/></linearGradient></defs><rect width="1600" height="900" fill="url(#sky2)"/><circle cx="1300" cy="260" r="120" fill="#F9C9A7"/><circle cx="1300" cy="260" r="165" fill="#F9C9A7" opacity=".3"/><ellipse cx="300" cy="160" rx="90" ry="22" fill="#fff" opacity=".7"/><ellipse cx="360" cy="145" rx="60" ry="20" fill="#fff" opacity=".7"/><path d="M0 620 C260 520 460 560 700 600 S1200 520 1600 580 V900 H0z" fill="#B9CDF4"/><path d="M0 700 C300 610 560 680 860 690 S1350 620 1600 680 V900 H0z" fill="#A9DFE0"/><path d="M0 790 C380 720 720 800 1040 780 S1450 740 1600 770 V900 H0z" fill="#BDE7CF"/></svg>`;
+  $('#dock').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)go(b.dataset.go)});
+  $('#backDesk').addEventListener('click',backToDesk);
+  $('#mbar').innerHTML=`<span class="mlogo"><span class="mon"><i></i></span>tinykernel</span><span class="mstop" id="mstop"></span><span style="flex:1"></span><label class="lab small">speed <input type="range" id="spd" min="0.5" max="3" step="0.5" value="${speed.v}" aria-label="Animation speed"></label><span class="mclock" id="mclock"></span>`;
+  $('#spd').addEventListener('input',e=>{speed.v=+e.target.value;store.set('speed',speed.v)});
+  const ck=()=>{const d=new Date();$('#mclock').textContent=d.toLocaleDateString('en',{weekday:'short'})+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};ck();setInterval(ck,15000);
+}
+function topbar(c){const i=CH.indexOf(c),nx=CH[i+1];
+  $('#wtb').innerHTML=`<i style="background:var(--pink)"></i><i style="background:var(--yellow)"></i><i style="background:var(--mint)"></i><span class="wt">${c.no&&c.no!=='★'?`Stop ${c.no} of ${NSTOPS} · `:''}${c.t}</span><span style="flex:1"></span>${nx?`<button class="btn" style="min-height:32px;padding:4px 12px" onclick="go('${nx.id}')">Next: ${nx.t} →</button>`:''}`;
+  $('#mstop').textContent=c.t;return ''}
+/* ================= SCENE ================= */
+(function(){
+  // keyboard keys
+  let k='';for(let r=0;r<4;r++){const y=714+r*15,off=r*6;for(let i=0;i<15;i++){const x=574-off+i*31.5+(r*1.2*i*0.0);k+=`<rect x="${x+ r*0}" y="${y}" width="27" height="11" rx="3"/>`}}
+  $('#keys').innerHTML=k+'<rect x="700" y="772" width="200" height="10" rx="3" transform="translate(0,-2)"/>';
+  // watermelon slices
+  let m='';[[1210,0],[1262,-4],[1316,3]].forEach(([x,r])=>{m+=`<g transform="rotate(${r} ${x+26} 700)"><path d="M${x} 724 L${x+26} 664 L${x+52} 724Z" fill="#F0606F"/><path d="M${x-4} 724 h60 v8 h-60z" fill="#3FA06A"/><path d="M${x-2} 722 h56 v4 h-56z" fill="#EAF6D8"/><circle cx="${x+18}" cy="700" r="2.5" fill="#191816"/><circle cx="${x+34}" cy="700" r="2.5" fill="#191816"/><path d="M${x+21} 708 q5 5 10 0" stroke="#191816" stroke-width="2" fill="none"/><ellipse cx="${x+14}" cy="709" rx="4" ry="2" fill="#fff" opacity=".4"/></g>`});
+  $('#melons').innerHTML=m;
+  // live clock + calendar
+  const tick=()=>{const d=new Date(),h=d.getHours(),mi=d.getMinutes();
+    $('#scrClock').textContent=String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');
+    $('#hHand').setAttribute('transform',`rotate(${(h%12)*30+mi/2} 678 235)`);$('#mHand').setAttribute('transform',`rotate(${mi*6-90} 678 235)`);
+    $('#calMon').textContent=d.toLocaleString('en',{month:'short'}).toUpperCase();$('#calDay').textContent=String(d.getDate()).padStart(2,'0');
+    $('#scrBar').setAttribute('width',40+(d.getSeconds()/59)*310)};
+  tick();setInterval(tick,1000);
+  // parallax
+  const layers=$$('#sceneSvg .layer');
+  addEventListener('pointermove',e=>{if(document.body.dataset.mode!=='scene')return;const x=e.clientX/innerWidth-.5,y=e.clientY/innerHeight-.5;
+    layers.forEach(l=>{const d=+l.dataset.d;l.style.transform=`translate(${-x*d}px,${-y*d*.6}px)`})});
+})();
+
+let booting=false;
+async function enterComputer(){
+  if(booting)return;booting=true;document.body.dataset.mode='zoom';
+  const wrap=$('#sceneWrap'),r=$('#screenRect').getBoundingClientRect();
+  const cx=r.left+r.width/2,cy=r.top+r.height/2,s=Math.max(innerWidth/r.width,innerHeight/r.height)*1.08;
+  wrap.style.transformOrigin=`${cx}px ${cy}px`;
+  $('#scene .hint').style.opacity=0;$('#scene .tag').style.opacity=0;
+  wrap.animate([{transform:'none'},{transform:`translate(${innerWidth/2-cx}px,${innerHeight/2-cy}px) scale(${s})`}],{duration:1500,easing:'cubic-bezier(.6,0,.2,1)',fill:'forwards'});
+  await sleep(1350);
+  const c=$('#cine');c.style.display='block';c.animate([{opacity:0},{opacity:1}],{duration:300});
+  const p=runCine();await sleep(300);$('#scene').style.display='none';await p;
+}
+let bootSkip=false;
+async function runBoot(){
+  bootSkip=false;const L=$('#bootLines');L.innerHTML='';const bar=$('#bootBar');
+  const lines=[
+   ['TINYKERNEL BIOS v3.0   (c) Semester Three Labs',''],
+   ['POST: CPU ............................ 1 core, 4 threads','ok'],
+   ['POST: Memory test .................... 640K','ok'],
+   ['Boot device: disk0, sector 0 → bootloader (512 bytes)',''],
+   ['Bootloader: loading kernel image into RAM ......','ok'],
+   
+   ['Kernel: setting up interrupt vector + system call table','ok'],
+   ['Kernel: timer armed — every tick may preempt a process','ok'],
+   ['Kernel: memory manager: 64 frames, page size 1 KB','ok'],
+   ['Kernel: mounting / (indexed allocation)','ok'],
+   ['Kernel: starting init  →  PID 1','ok'],
+   ['init: fork() exec("scheduler")  fork() exec("shell")',''],
+   ['Ready. First stop: process creation.','dim'],
+  ];
+  for(let i=0;i<lines.length;i++){if(bootSkip)break;const d=document.createElement('div');d.className='bl '+(lines[i][1]==='dim'?'dim':'');
+    d.innerHTML=esc(lines[i][0])+(lines[i][1]==='ok'?'  <span class="ok">[ OK ]</span>':'');L.appendChild(d);bar.style.width=((i+1)/lines.length*100)+'%';await sleep(i<3?260:190)}
+  await sleep(bootSkip?0:380);
+  openApp();
+}
+function openApp(){
+  document.body.dataset.mode='app';
+  const f=$('#flash');f.style.clipPath='circle(0% at 50% 50%)';
+  f.animate([{clipPath:'circle(0% at 50% 50%)'},{clipPath:'circle(75% at 50% 50%)'}],{duration:650,easing:'cubic-bezier(.6,0,.2,1)',fill:'forwards'});
+  setTimeout(()=>{$('#boot').style.display='none';$('#app').style.display='block';route();
+    f.animate([{opacity:1},{opacity:0}],{duration:450,fill:'forwards'}).onfinish=()=>{f.getAnimations().forEach(a=>a.cancel());booting=false}},650);
+}
+function backToDesk(){
+  stopAll();$('#app').style.display='none';const s=$('#scene');s.style.display='block';
+  $('#sceneWrap').getAnimations().forEach(a=>a.cancel());
+  $('#scene .hint').style.opacity=1;$('#scene .tag').style.opacity=1;document.body.dataset.mode='scene';
+  s.animate([{opacity:0},{opacity:1}],{duration:500});
+}
+$('#screenHot').addEventListener('click',enterComputer);
+$('#enterBtn').addEventListener('click',enterComputer);
+$('#skipBoot').addEventListener('click',()=>bootSkip=true);
+addEventListener('keydown',e=>{if(e.key==='Enter'&&document.body.dataset.mode==='scene')enterComputer();else if(document.body.dataset.mode==='zoom'&&(e.key==='Enter'||e.key===' '||e.key==='Escape'))bootSkip=true});
+$('#boot').addEventListener('click',e=>{if(e.target.id!=='skipBoot')bootSkip=true});
+addEventListener('hashchange',()=>{if(document.body.dataset.mode==='app')route()});
+
+/* ================= CINEMATIC INTRO (not clickable — plays like a video) ================= */
+const ICO={
+ folder:'<svg viewBox="0 0 56 50" width="56" height="50"><path d="M3 10a4 4 0 0 1 4-4h14l5 6h23a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="#F7DA6A" stroke="#191816" stroke-width="2"/><path d="M3 18h50" stroke="#191816" stroke-width="2"/></svg>',
+ doc:'<svg viewBox="0 0 56 50" width="56" height="50"><path d="M14 2h20l10 10v36H14z" fill="#FBF7EF" stroke="#191816" stroke-width="2"/><path d="M34 2v10h10" fill="none" stroke="#191816" stroke-width="2"/><path d="M19 22h20M19 29h20M19 36h14" stroke="#7a746a" stroke-width="2.4"/></svg>',
+ c:'<svg viewBox="0 0 56 50" width="56" height="50"><path d="M14 2h20l10 10v36H14z" fill="#FBF7EF" stroke="#191816" stroke-width="2"/><rect x="10" y="26" width="26" height="15" rx="4" fill="#B9CDF4" stroke="#191816" stroke-width="2"/><text x="23" y="38" text-anchor="middle" font-size="11" font-weight="800" font-family="monospace">.c</text></svg>',
+ exe:'<svg viewBox="0 0 56 50" width="56" height="50"><path d="M14 2h20l10 10v36H14z" fill="#FBF7EF" stroke="#191816" stroke-width="2"/><rect x="10" y="26" width="30" height="15" rx="4" fill="#BDE7CF" stroke="#191816" stroke-width="2"/><text x="25" y="38" text-anchor="middle" font-size="10" font-weight="800" font-family="monospace">.out</text></svg>',
+ img:'<svg viewBox="0 0 56 50" width="56" height="50"><rect x="8" y="6" width="40" height="38" rx="5" fill="#F5B8D4" stroke="#191816" stroke-width="2"/><circle cx="20" cy="18" r="5" fill="#F7DA6A" stroke="#191816" stroke-width="1.5"/><path d="M8 38l13-12 9 8 7-6 11 10" fill="#BDE7CF" stroke="#191816" stroke-width="2"/></svg>',
+ term:'<svg viewBox="0 0 56 50" width="56" height="50"><rect x="6" y="6" width="44" height="38" rx="7" fill="#2a2925" stroke="#191816" stroke-width="2"/><path d="M14 18l7 6-7 6M25 32h12" stroke="#BDE7CF" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+ bin:'<svg viewBox="0 0 56 50" width="56" height="50"><path d="M15 12h26l-3 34H18z" fill="#B9CDF4" stroke="#191816" stroke-width="2"/><path d="M11 12h34M23 7h10" stroke="#191816" stroke-width="2.4" stroke-linecap="round"/></svg>'};
+const CUR='<svg viewBox="0 0 28 28" width="28" height="28"><path d="M3 2l20 12-9 2-4 9z" fill="#FBF7EF" stroke="#191816" stroke-width="2" stroke-linejoin="round"/></svg><div class="rip"></div>';
+function cineHTML(){
+  const blocks=Array.from({length:48},(_,i)=>`<span data-b="${i}">${i}</span>`).join('');
+  return `<div class="bars t"></div><div class="bars b"></div>
+  <div class="cb cb-boot" id="cbBoot"><div class="lg"><div class="mon"><i></i></div>tinykernel<div class="spin"></div></div></div>
+  <div class="cb cb-login" id="cbLogin"><div class="who"><div class="av">S</div>student<div class="pw" id="pw"></div><div class="wel" id="wel">Welcome back</div></div></div>
+  <div id="depth"><div data-d="0"><i></i>Your desktop</div><div data-d="1"><i></i>Applications</div><div data-d="2"><i></i>Operating system kernel</div><div data-d="3"><i></i>File system</div><div data-d="4"><i></i>Hardware</div><div data-d="5"><i></i>The big picture</div></div>
+  <div id="world">
+   <section class="floor fdesk" id="fdesk">
+    <div class="wall"><svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F9E3C9"/><stop offset="1" stop-color="#F5D6E4"/></linearGradient></defs>
+     <rect width="1600" height="900" fill="url(#sky)"/><circle cx="1180" cy="300" r="120" fill="#F9C9A7"/><circle cx="1180" cy="300" r="160" fill="#F9C9A7" opacity=".3"/>
+     <ellipse cx="420" cy="190" rx="90" ry="22" fill="#fff" opacity=".7"/><ellipse cx="480" cy="175" rx="60" ry="20" fill="#fff" opacity=".7"/><ellipse cx="1420" cy="140" rx="80" ry="18" fill="#fff" opacity=".6"/>
+     <path d="M0 620 C260 520 460 560 700 600 S1200 520 1600 580 V900 H0z" fill="#B9CDF4"/>
+     <path d="M0 700 C300 610 560 680 860 690 S1350 620 1600 680 V900 H0z" fill="#A9DFE0"/>
+     <path d="M0 790 C380 720 720 800 1040 780 S1450 740 1600 770 V900 H0z" fill="#BDE7CF"/></svg></div>
+    <div class="dicons"><div class="dic" id="icFiles"><div class="ico">${ICO.folder}</div><span>My Files</span></div><div class="dic"><div class="ico">${ICO.doc}</div><span>notes.txt</span></div><div class="dic"><div class="ico">${ICO.c}</div><span>lab6.c</span></div><div class="dic"><div class="ico">${ICO.term}</div><span>Terminal</span></div><div class="dic"><div class="ico">${ICO.bin}</div><span>Recycle bin</span></div></div>
+    <div class="win wexp" id="wExp"><div class="tbar"><i style="background:var(--pink)"></i><i style="background:var(--yellow)"></i><i style="background:var(--mint)"></i><span>My Files</span></div>
+     <div class="body"><div class="sb"><div>Home</div><div>Desktop</div><div class="on">Documents</div><div>Downloads</div><div>Pictures</div></div>
+     <div class="files"><div class="path">/home/student/Documents/OSPP</div><div class="fic"><div>${ICO.c}</div>lab6.c</div><div class="fic" id="fNotes"><div>${ICO.doc}</div>notes.txt</div><div class="fic"><div>${ICO.exe}</div>a.out</div><div class="fic"><div>${ICO.img}</div>gantt.png</div><div class="fic"><div>${ICO.folder}</div>lab-reports</div></div></div></div>
+    <div class="win wnote" id="wNote"><div class="tbar"><i style="background:var(--pink)"></i><i style="background:var(--yellow)"></i><i style="background:var(--mint)"></i><span>notes.txt — Notepad</span></div><div class="menu"><span>File</span><span>Edit</span><span>View</span></div><div class="txt" id="ntxt"></div></div>
+    <div class="taskbar" id="tbar"><div class="ti" style="background:var(--ink);color:var(--paper)">tk</div><div class="ti" style="background:var(--yellow)">${ICO.folder.replace(/width="56" height="50"/,'width="26" height="24"')}</div><div class="ti" style="background:var(--paper)">${ICO.doc.replace(/width="56" height="50"/,'width="26" height="24"')}</div><div class="ti" style="background:#2a2925">${ICO.term.replace(/width="56" height="50"/,'width="26" height="24"')}</div><div class="clock" id="tclock">10:58</div></div>
+    <div id="fcur">${CUR}</div>
+   </section>
+   <section class="floor f1"><div class="fl"><span class="fl-k rv">layer 1 · user space</span><div class="fl-t rv">Notepad is just a program.<br>It can’t touch the disk.</div>
+     <div class="appwin rv"><div class="tbar"><i style="background:var(--pink)"></i><i style="background:var(--yellow)"></i><i style="background:var(--mint)"></i>&nbsp;inside notepad</div><pre>int fd = <span class="hl">open("notes.txt", O_RDONLY);</span>
+read(fd, buffer, 4096);
+show_on_screen(buffer);</pre></div>
+     <div class="tok f1tok">open("notes.txt") ↓</div>
+     <div class="door rv">system call — the only door into the OS</div></div></section>
+   <section class="floor f2"><div class="fl"><span class="fl-k rv">layer 2 · kernel mode</span><div class="fl-t rv">Inside the operating system, four managers get to work.</div>
+     <div class="kern rv">
+      <div class="km k1" id="k1"><h4>Process manager</h4><p>Notepad is a running program: a <b>process</b> with its own ID card, the PCB.</p><div class="mini">PID 2048 · notepad<br>state RUNNING<br>PC 0x4012a8</div></div>
+      <div class="km k2" id="k2"><h4>CPU scheduler</h4><p>Dozens of processes want the CPU. The scheduler decides who runs next.</p><div class="mini"><div class="gb"><span style="width:22%;background:var(--pink)"></span><span style="width:16%;background:var(--blue)"></span><span style="width:30%;background:var(--yellow)"></span><span style="width:14%;background:var(--mint)"></span><span style="width:18%;background:var(--peach)"></span></div>notepad gets its turn</div></div>
+      <div class="km k3" id="k3"><h4>Memory manager</h4><p>Gives notepad room in RAM — in fixed-size <b>pages</b> and frames.</p><div class="mini"><div class="fr4"><span class="u"></span><span></span><span class="u"></span><span class="u"></span><span></span><span class="u"></span></div>4 frames for notepad</div></div>
+      <div class="km k4" id="k4"><h4>File system</h4><p>Turns the name <b>notes.txt</b> into the exact disk blocks that hold it.</p><div class="mini">path → inode → blocks</div></div>
+     </div></div></section>
+   <section class="floor f3"><div class="fl"><span class="fl-k rv">layer 3 · file system</span><div class="fl-t rv">A file name is just a label.<br>The data lives in numbered blocks.</div>
+     <div class="fsrow rv"><div class="fsb"><b>path</b>/home/student/<br>Documents/OSPP/<br><span style="background:var(--yellow)">notes.txt</span></div><span class="fsarr">→</span><div class="fsb"><b>directory entry</b>notes.txt → inode 42</div><span class="fsarr">→</span><div class="fsb" style="background:var(--blue)"><b>inode 42</b>size&nbsp; 812 bytes<br>owner student<br>blocks 18, 19, 37</div></div>
+     <div class="dblocks rv" id="dblk">${blocks}</div></div></section>
+   <section class="floor f4"><div class="fl"><span class="fl-k rv">layer 4 · hardware</span><div class="fl-t rv">Disk → RAM → CPU → your screen.</div>
+     <div class="hw rv"><div class="hwc"><div class="cpuchip">CPU</div>CPU<small>runs notepad’s instructions</small></div><div class="hwc"><div class="ram" id="ramf">${'<span></span>'.repeat(16)}</div>RAM<small>blocks 18, 19, 37 copied into frames</small></div><div class="hwc"><div class="disk"></div>Disk<small>secondary storage — where notes.txt really lives</small></div>
+      <div class="tok pkt">812 bytes</div></div></div></section>
+   <section class="floor f5"><div class="fl"><span class="fl-k rv">the big picture</span><div class="fl-t rv">Behind every file, every window, every click — the operating system.</div>
+     <div class="stack rv"><div style="background:var(--pink)">Applications <small>notepad, files, browser, games</small></div><div style="background:var(--paper)">System calls <small>open · read · write · fork · exit</small></div><div class="os">Operating system <small>processes · scheduling · sync · deadlock · memory</small></div><div style="background:var(--mint)">Hardware <small>CPU · RAM · disk</small></div></div>
+     <div class="fl-k rv" style="font-size:16px;padding:6px 18px;background:var(--yellow)">Let’s open it up. Stop 1 →</div></div></section>
+  </div>
+  <div class="cap" id="cap"></div>`;
+}
+let cineSkip=false,cineOn=false;
+async function runCine(){
+  const C=$('#cine');C.innerHTML=cineHTML();C.style.display='block';C.className='';cineSkip=false;cineOn=true;
+  const W=ms=>cineSkip?Promise.resolve():new Promise(r=>{const t=setTimeout(r,ms);const iv=setInterval(()=>{if(cineSkip){clearTimeout(t);clearInterval(iv);r()}},60);setTimeout(()=>clearInterval(iv),ms+50)});
+  const cap=async(t,ms)=>{const c=$('#cap');c.classList.remove('on');await W(250);c.innerHTML=t;if(t)c.classList.add('on');if(ms)await W(ms)};
+  const cur=$('#fcur'),rel=el=>{const a=el.getBoundingClientRect();return[a.left+a.width/2,a.top+a.height/2]};
+  const move=async el=>{const [x,y]=rel(el);cur.style.left=x+'px';cur.style.top=y+'px';await W(950)};
+  const dbl=async el=>{const r=$('.rip',cur);for(let i=0;i<2;i++){r.classList.remove('go');void r.offsetWidth;r.classList.add('go');await W(170)}el.classList.add('sel');await W(250)};
+  const depth=k=>$$('#depth div').forEach((d,i)=>{d.classList.toggle('on',i===k);d.classList.toggle('done',i<k)});
+  const floors=$$('#world .floor');
+  const goFloor=async k=>{$('#world').style.transform=`translateY(${-k*100}vh)`;depth(k);await W(900);floors[k].classList.add('on');await W(700)};
+  const d=new Date();$('#tclock').textContent=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  cur.style.left='58vw';cur.style.top='70vh';
+  // 1. boot + login
+  await W(1300);$('#cbLogin').classList.add('on');await W(500);$('#cbBoot').classList.add('hide');
+  for(let i=0;i<8;i++){$('#pw').textContent+='•';await W(90)}
+  $('#wel').classList.add('on');await W(700);$('#cbLogin').classList.add('hide');$('#cbBoot').style.display='none';C.style.background='#F7E8D6';
+  // 2. desktop
+  $$('.dic').forEach((e,i)=>setTimeout(()=>e.classList.add('on'),cineSkip?0:i*120));$('#tbar').classList.add('on');C.classList.add('letter');
+  await cap('This is the computer you use every day.',1400);
+  await move($('#icFiles'));await dbl($('#icFiles'));$('#wExp').classList.add('on');
+  await cap('You open your files…',900);
+  await move($('#fNotes'));await dbl($('#fNotes'));$('#wNote').classList.add('on');
+  await cap('…and a file opens. Simple?',300);
+  const txt='lab notes:\n- fork() makes a child\n- RR quantum = 2';const nt=$('#ntxt');
+  for(const ch of txt){if(cineSkip)break;nt.textContent+=ch;await W(42)}nt.textContent=txt;nt.insertAdjacentHTML('beforeend','<span class="caret"></span>');
+  await W(700);await cap('But who found that file, loaded it into memory, and drew it on your screen?',2300);
+  // 3. dive
+  await cap('Let’s go behind the screen.',0);cur.style.opacity=0;$('#fdesk').classList.add('dive');$('#depth').classList.add('on');depth(0);await W(1300);
+  await goFloor(1);await cap('Notepad asks the OS for help with a <b>system call</b> — the only door into the kernel.',3000);
+  await goFloor(2);await cap('Inside the kernel…',0);
+  const KS=[['k1','the <b>process manager</b> keeps notepad’s PCB — its ID card'],['k2','the <b>scheduler</b> gives notepad its turn on the CPU'],['k3','the <b>memory manager</b> finds free frames in RAM'],['k4','and the <b>file system</b> goes looking for notes.txt']];
+  for(const [id,t] of KS){$$('.km').forEach(k=>k.classList.toggle('on',k.id===id));await cap(t,1450)}
+  await goFloor(3);await cap('The file system follows the name to an <b>inode</b>, and the inode points to the <b>blocks</b>.',600);
+  for(const b of [18,19,37]){$(`#dblk [data-b="${b}"]`).classList.add('hit');await W(550)}await W(1000);
+  await goFloor(4);await cap('The disk reads those blocks into RAM, the CPU runs notepad, and the text comes back up to your screen.',800);
+  const rf=$$('#ramf span');for(const i of [2,3,7]){rf[i].classList.add('u');await W(450)}await W(1800);
+  await goFloor(5);await cap('',0);await W(cineSkip?0:3600);
+  // 4. hand over to the app
+  cineOn=false;C.style.display='none';C.innerHTML='';
+  if(location.hash.slice(1)!=='processes')location.hash='processes';
+  openApp();
+}
+addEventListener('keydown',e=>{if(cineOn&&e.key==='Escape')cineSkip=true});
+
+/* ================= HOME ================= */
+MOD.home=(v)=>{
+  const list=CH.filter(c=>c.no&&c.no!=='★'),n=list.filter(c=>visited.has(c.id)).length;
+  const next=list.find(c=>!visited.has(c.id))||list[0];
+  const X=i=>60+i*(880/(list.length-1)),Y=i=>i%2?150:66;
+  let path=`M${X(0)} ${Y(0)}`;for(let i=1;i<list.length;i++){const mx=(X(i-1)+X(i))/2;path+=` C${mx} ${Y(i-1)} ${mx} ${Y(i)} ${X(i)} ${Y(i)}`}
+  v.innerHTML=`<h1>One computer. ${list.length} stops. One big question.</h1>
+  <p class="lede">This simulator is about one question: <b>who gets the CPU next?</b> You start with the processes living inside this computer, play the textbook schedulers one by one (FCFS, SJF, SRTF, Priority, Round Robin), and finish with what your own laptop runs today: Linux’s CFS and EEVDF.</p>
+  <div class="card w metro"><div class="cardhead"><h2>The route</h2><span class="chip sp">${n} of ${list.length} stops visited</span></div>
+   <div class="fig"><svg viewBox="0 0 1000 220" id="metro" role="img" aria-label="Journey map">
+    <path d="${path}" fill="none" stroke="#191816" stroke-width="12" stroke-linecap="round"/>
+    <path d="${path}" fill="none" stroke="#F7DA6A" stroke-width="6" stroke-linecap="round" stroke-dasharray="1400" stroke-dashoffset="1400"><animate attributeName="stroke-dashoffset" to="0" dur="1.6s" fill="freeze"/></path>
+    ${list.map((c,i)=>`<g style="cursor:pointer" data-go="${c.id}"><circle cx="${X(i)}" cy="${Y(i)}" r="26" fill="${visited.has(c.id)?'#BDE7CF':'#FBF7EF'}" stroke="#191816" stroke-width="3"/><text x="${X(i)}" y="${Y(i)+7}" text-anchor="middle" font-size="20" font-weight="800">${c.no}</text>
+     <text x="${X(i)}" y="${i%2?Y(i)+52:Y(i)-38}" text-anchor="middle" font-size="15" font-weight="700">${c.t}</text></g>`).join('')}
+   </svg></div>
+   <div class="row" style="justify-content:center;margin-top:6px"><button class="btn dark" onclick="go('${next.id}')">${n?'Continue':'Start'} at stop ${next.no}: ${next.t} →</button></div></div>
+  <div class="chcards" style="margin-top:16px">${list.map(c=>`<button class="ch" style="background:${c.c}" onclick="go('${c.id}')"><span class="no">Stop ${c.no}</span><span class="tt">${c.t}</span><span class="ds">${c.d}</span>${visited.has(c.id)?'<span class="seen">seen ✓</span>':''}</button>`).join('')}</div>`;
+  $('#metro',v).addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go)});
+};
+/* ================= CH1 BOOT & SYSCALLS ================= */
+MOD.boot=(v)=>{
+  const body=page(v,{title:'Your program can’t touch the hardware. It has to ask.',
+   lede:'An operating system is the program that runs the computer on everyone else’s behalf. To keep one buggy app from wrecking the rest, the CPU has two modes. User programs run in <b>user mode</b>; only the kernel runs in <b>kernel mode</b>. The only door between them is a <b>system call</b>.',
+   steps:[
+    {t:'What an OS is',say:'The OS is a resource manager and a control program: it hands out CPU time, memory, files and devices, and stops programs from interfering with each other.'},
+    {t:'Two modes',say:'A hardware <b>mode bit</b> says who is running: <b>1 = user</b>, <b>0 = kernel</b>. Privileged instructions (I/O, timer, interrupts, memory registers) only work when the bit is 0.'},
+    {t:'Make a system call',say:'Click <b>write()</b> below. Watch the request trap into the kernel, look up the system-call table, run the handler, and return — the mode bit flips 1 → 0 → 1.'},
+    {t:'Privileged or not?',say:'Try the quiz on the right: tap each instruction you think is privileged. A wrong guess goes red.'},
+    {t:'How it boots',say:'Power on → firmware (BIOS/UEFI) runs POST → bootloader from disk sector 0 → kernel loaded into RAM → kernel starts <b>init (PID 1)</b> → everything else is forked from it. You saw that on the green screen.'}]});
+  const SC=[['read','0','Read bytes from a file descriptor','disk'],['write','1','printf() ends up here — write to stdout','screen'],['open','2','Find the file, create an entry in the open-file table','disk'],['fork','57','Copy the PCB, give the child a new PID','memory'],['exit','60','Free memory, close files, become a zombie until wait()','memory']];
+  body.innerHTML=`<div class="grid g2">
+   <div class="card w"><div class="cardhead"><h2>The system-call journey</h2><span class="sp row">${SC.map(s=>`<button class="btn ${s[0]==='write'?'y':''}" data-sc="${s[0]}">${s[0]}()</button>`).join('')}</span></div>
+    <div class="fig"><svg viewBox="0 0 700 380" id="scSvg">
+     <rect x="0" y="0" width="700" height="140" rx="18" fill="var(--blue)"/><text x="18" y="30" font-weight="700" font-size="16">User mode</text><text x="18" y="50" font-size="13" fill="#3a3833">mode bit = 1</text>
+     <rect x="0" y="150" width="700" height="150" rx="18" fill="var(--pink)"/><text x="18" y="180" font-weight="700" font-size="16">Kernel mode</text><text x="18" y="200" font-size="13" fill="#3a3833">mode bit = 0</text>
+     <rect x="0" y="310" width="700" height="70" rx="18" fill="var(--card)" stroke="var(--line2)"/><text x="18" y="340" font-weight="700" font-size="15">Hardware</text>
+     <g id="hw"><rect x="150" y="322" width="110" height="44" rx="10" fill="var(--paper)" stroke="#191816" stroke-width="1.5" data-h="screen"/><text x="205" y="349" text-anchor="middle" font-size="13">screen</text>
+      <rect x="290" y="322" width="110" height="44" rx="10" fill="var(--paper)" stroke="#191816" stroke-width="1.5" data-h="disk"/><text x="345" y="349" text-anchor="middle" font-size="13">disk</text>
+      <rect x="430" y="322" width="110" height="44" rx="10" fill="var(--paper)" stroke="#191816" stroke-width="1.5" data-h="memory"/><text x="485" y="349" text-anchor="middle" font-size="13">memory</text></g>
+     <rect x="160" y="40" width="200" height="70" rx="12" fill="var(--paper)" stroke="#191816" stroke-width="1.5"/><text x="260" y="70" text-anchor="middle" font-weight="700" font-size="15">your program</text><text id="scCall" x="260" y="92" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="13">printf("hi")</text>
+     <rect x="440" y="30" width="230" height="90" rx="12" fill="var(--paper)" stroke="#191816" stroke-width="1.5"/><text x="555" y="58" text-anchor="middle" font-size="13" fill="#7a746a">C library (libc)</text><text id="scLib" x="555" y="86" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="14">write(1,"hi",2)</text>
+     <g id="sctab"></g>
+     <rect x="440" y="170" width="230" height="110" rx="12" fill="var(--paper)" stroke="#191816" stroke-width="1.5"/><text x="555" y="196" text-anchor="middle" font-size="13" fill="#7a746a">handler</text><text id="scH" x="555" y="226" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-weight="700" font-size="15">sys_write()</text><text id="scHd" x="555" y="252" text-anchor="middle" font-size="12" fill="#3a3833"></text>
+     <line x1="20" y1="145" x2="680" y2="145" stroke="#191816" stroke-dasharray="6 5"/><text x="680" y="140" text-anchor="end" font-size="12" fill="#3a3833">trap boundary</text>
+     <g id="tok" style="transition:transform .55s cubic-bezier(.4,0,.2,1)"><circle r="13" fill="var(--yellow)" stroke="#191816" stroke-width="2"/><text y="4" text-anchor="middle" font-size="11" font-weight="700">req</text></g>
+    </svg></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px"><div class="row"><span class="small muted">mode bit</span><span class="vec"><span id="modeBit" style="width:46px;background:var(--blue)">1</span></span><span id="modeTxt" class="small">user mode</span></div><span class="hand" id="scSay">pick a call ↑</span></div>
+   </div>
+   <div class="grid" style="align-content:start">
+    <div class="card"><h3>Privileged or not?</h3><p class="small muted" style="margin:0 0 8px">Tap the ones that must run in kernel mode, then press check.</p>
+     <div class="row" id="priv"></div><div class="row" style="margin-top:10px"><button class="btn dark" id="privCheck">Check</button><span id="privRes" class="small"></span></div></div>
+    <div class="grid g2e"><div class="stat card pink"><span class="k">${ic('proc')} Process</span><span class="s">create, schedule, kill</span></div><div class="stat card blue"><span class="k">${ic('mem')} Memory</span><span class="s">who owns which byte</span></div><div class="stat card yellow"><span class="k">${ic('file')} Files</span><span class="s">names → disk blocks</span></div><div class="stat card mint"><span class="k">${ic('disk')} I/O</span><span class="s">drivers, buffering</span></div></div>
+    ${exam('“Why dual mode?” → protection. A user program cannot execute privileged instructions; if it tries, the hardware traps to the OS. System calls are the controlled way in.')}
+   </div></div>`;
+  const tab=$('#sctab',body);tab.innerHTML=`<rect x="160" y="170" width="200" height="120" rx="12" fill="var(--paper)" stroke="#191816" stroke-width="1.5"/><text x="260" y="190" text-anchor="middle" font-size="12" fill="#7a746a">system-call table</text>`+SC.map((s,i)=>`<g data-row="${s[0]}"><rect x="172" y="${197+i*18}" width="176" height="16" rx="4" fill="transparent"/><text x="182" y="${209+i*18}" font-family="IBM Plex Mono,monospace" font-size="12">${s[1].padStart(2,' ')}  sys_${s[0]}</text></g>`).join('');
+  const tok=$('#tok',body);const at=(x,y)=>tok.style.transform=`translate(${x}px,${y}px)`;at(260,75);
+  const bit=b=>{$('#modeBit',body).textContent=b;$('#modeBit',body).style.background=b?'var(--blue)':'var(--pink)';$('#modeTxt',body).textContent=b?'user mode':'kernel mode';flash($('#modeBit',body),true)};
+  let busy=false;
+  body.addEventListener('click',async e=>{const b=e.target.closest('[data-sc]');if(!b||busy)return;busy=true;$$('[data-sc]',body).forEach(x=>x.classList.toggle('y',x===b));
+    const s=SC.find(x=>x[0]===b.dataset.sc),say=$('#scSay',body),d=600/speed.v;
+    const call={read:'scanf("%d",&x)',write:'printf("hi")',open:'fopen("a.txt")',fork:'pid = fork()',exit:'return 0;'}[s[0]];
+    $('#scCall',body).textContent=call;$('#scLib',body).textContent={read:'read(0,buf,n)',write:'write(1,"hi",2)',open:'open("a.txt",O_RDONLY)',fork:'fork()',exit:'exit(0)'}[s[0]];
+    $('#scH',body).textContent='sys_'+s[0]+'()';$('#scHd',body).textContent=s[2];
+    $$('[data-row] rect',body).forEach(r=>r.setAttribute('fill','transparent'));$$('#hw rect',body).forEach(r=>r.setAttribute('fill','var(--paper)'));
+    at(260,75);say.textContent='1. program calls the library';await sleep(d);
+    at(555,75);say.textContent='2. libc puts number '+s[1]+' in a register';await sleep(d);
+    at(400,145);say.textContent='3. trap! hardware switches mode';bit(0);await sleep(d);
+    const i=SC.indexOf(s);at(260,205+i*18);$(`[data-row="${s[0]}"] rect`,body).setAttribute('fill','var(--yellow)');say.textContent='4. kernel looks up entry '+s[1];await sleep(d);
+    at(555,225);say.textContent='5. handler runs with full privileges';await sleep(d);
+    const hx={screen:205,disk:345,memory:485}[s[3]];at(hx,344);$(`#hw [data-h="${s[3]}"]`,body).setAttribute('fill','var(--yellow)');say.textContent='6. touches the '+s[3];await sleep(d);
+    at(400,145);say.textContent='7. return-from-trap';bit(1);await sleep(d);
+    at(260,75);say.textContent=s[0]==='exit'?'done — process ended':'8. back in user mode, result returned';busy=false});
+  const P=[['Set the timer',1],['Read the clock',0],['Clear memory',1],['Turn off interrupts',1],['Issue a trap',0],['Access an I/O device',1],['Switch user → kernel',0],['Modify device-status table',1]];
+  const pv=$('#priv',body);pv.innerHTML=P.map((p,i)=>`<button class="chip" data-p="${i}" style="min-height:36px">${p[0]}</button>`).join('');
+  pv.addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;b.classList.toggle('on');b.style.background=b.classList.contains('on')?'var(--yellow)':'var(--paper)'});
+  $('#privCheck',body).addEventListener('click',()=>{let ok=0;$$('[data-p]',pv).forEach(b=>{const r=P[+b.dataset.p][1]===1,s=b.classList.contains('on');b.style.background=r===s?'var(--mint)':'#f4b3a8';if(r===s)ok++});
+    $('#privRes',body).textContent=`${ok}/8 right. Green = correct, red = rethink.`+(ok<8?' Hint: “issue a trap” is how user code enters the kernel, so it can’t be privileged.':' Perfect.')});
+};
+
+/* ================= CH2 PROCESSES ================= */
+const K={next:6,procs:[],sel:null,cs:0};
+(function(){const mk=(pid,ppid,name,state,prio)=>({pid,ppid,name,state,prio,pc:0x400000+pid*0x1a0,cpu:0,base:pid*4096,files:['stdin','stdout','stderr'],io:''});
+  K.procs=[mk(1,0,'init','waiting',0),mk(2,1,'bash','ready',2),mk(3,2,'a.out','running',3),mk(4,2,'spotify','waiting',5),mk(5,2,'chrome','ready',4)];K.procs[3].io='audio buffer';K.procs[0].io='wait() for children';K.sel=3})();
+const NAMES=['gcc','zoom','python3','vim','top','node','firefox','make','ls','discord','java','gdb'];
+const kp=pid=>K.procs.find(p=>p.pid===pid);
+MOD.process=(v)=>{
+  const body=page(v,{title:'The life of a process: five states.',
+   lede:'A program is a file on disk. Once it’s loaded and running it becomes a <b>process</b>: code + data + stack + a <b>PCB</b> (process control block) where the kernel keeps its state. Here are a.out (from stop 1) and its neighbours — click one to inspect it.',
+   steps:[
+    {t:'Pick a process',say:'Click any coloured chip. The right panel shows its <b>PCB</b> — everything the kernel needs to pause it and resume it later: PID, state, program counter, registers, memory limits, open files.'},
+    {t:'fork() a child',say:'Select <b>bash</b> and press <b>fork()</b>. A child appears in <b>New</b> with a new PID and the parent’s PID as PPID — look at the process tree. Then press <b>Admit</b> to move it to the ready queue.'},
+    {t:'Dispatch',say:'The CPU can run one process at a time. <b>Dispatch</b> takes the head of the ready queue and puts it on the CPU. If something was running, the kernel performs a <b>context switch</b>: save its PCB, load the new one.'},
+    {t:'Interrupt & I/O',say:'<b>Timer interrupt</b> sends the running process back to the ready queue (preemption). <b>Request I/O</b> sends it to the waiting (device) queue; <b>I/O done</b> brings it back to ready — never straight to running.'},
+    {t:'Let it run',say:'Press <b>Auto-run</b> and watch the state diagram light up. Count the context switches. Every dispatch is a <b>context switch</b> — pure overhead. In the next stop we decide <i>who</i> to dispatch.'}]});
+  body.innerHTML=`<div class="grid g2">
+   <div class="grid" style="align-content:start">
+    <div class="card w"><div class="cardhead"><h2>Kernel queues</h2><span class="sp row"><span class="chip">context switches: <b id="csN">${K.cs}</b></span></span></div>
+     <div id="queues"></div>
+     <div class="row" style="margin-top:12px" id="pact">
+      <button class="btn p" data-a="fork">fork()</button><button class="btn" data-a="admit">Admit</button><button class="btn y" data-a="dispatch">Dispatch</button>
+      <button class="btn" data-a="intr">Timer interrupt</button><button class="btn b" data-a="io">Request I/O</button><button class="btn m" data-a="iodone">I/O done</button><button class="btn" data-a="exit">exit()</button>
+      <button class="btn dark" data-a="auto" id="autoBtn">${ic('play')} Auto-run</button></div>
+    </div>
+    <div class="card w"><div class="cardhead"><h3>Process state diagram</h3><span class="hand sp" id="trans">—</span></div><div class="fig"><svg viewBox="0 0 720 300" id="sd"></svg></div></div>
+   </div>
+   <div class="grid" style="align-content:start">
+    <div class="card pink"><div class="cardhead"><h3>PCB</h3><span class="sp small" id="pcbT"></span></div><div class="pcb" id="pcb"></div></div>
+    <div class="card"><h3>Process tree</h3><pre class="code" id="tree" style="background:var(--paper)"></pre></div>
+    <div class="card"><h3>Kernel log</h3><div class="log" id="plog"></div></div>
+    ${exam('Draw the 5-state diagram with labelled arrows: admitted, scheduler dispatch, interrupt, I/O or event wait, I/O or event completion, exit. A waiting process always goes back to <i>ready</i>, not running.')}
+   </div></div>`;
+  const S={new:[70,70,'New'],ready:[250,150,'Ready'],running:[480,150,'Running'],waiting:[365,262,'Waiting'],terminated:[650,70,'Terminated']};
+  const E=[['admit','new','ready','admitted','M110 85 Q160 120 200 140'],['dispatch','ready','running','dispatch','M300 135 Q365 95 430 135'],['intr','running','ready','interrupt','M430 165 Q365 205 300 165'],['io','running','waiting','I/O wait','M470 178 Q450 230 415 252'],['iodone','waiting','ready','I/O done','M315 252 Q270 230 255 178'],['exit','running','terminated','exit','M525 135 Q580 90 600 82']];
+  function drawSD(hot){const sv=$('#sd',body);let h=`<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#191816"/></marker><marker id="arh" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#D8558F"/></marker></defs>`;
+    E.forEach(e=>{const on=e[0]===hot;const m=e[4].match(/Q(\d+) (\d+)/);h+=`<path d="${e[4]}" fill="none" stroke="${on?'#D8558F':'#191816'}" stroke-width="${on?4:1.8}" marker-end="url(#${on?'arh':'ar'})"/><text x="${m[1]}" y="${+m[2]+(e[0]==='intr'||e[0]==='io'||e[0]==='iodone'?14:-6)}" text-anchor="middle" font-size="12.5" font-weight="${on?700:500}" fill="${on?'#D8558F':'#3a3833'}">${e[3]}</text>`});
+    Object.entries(S).forEach(([k,[x,y,l]])=>{const n=K.procs.filter(p=>p.state===k).length;h+=`<g><rect x="${x-52}" y="${y-22}" width="104" height="44" rx="22" fill="${k==='running'?'var(--yellow)':'var(--paper)'}" stroke="#191816" stroke-width="1.8"/><text x="${x}" y="${y+5}" text-anchor="middle" font-weight="700" font-size="14">${l}</text>${n?`<circle cx="${x+48}" cy="${y-20}" r="11" fill="#191816"/><text x="${x+48}" y="${y-16}" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">${n}</text>`:''}</g>`});
+    sv.innerHTML=h;}
+  const Q=[['new','New','job queue'],['ready','Ready','ready queue'],['running','CPU','running'],['waiting','Waiting','device queue'],['terminated','Done','terminated']];
+  function chip(p){return `<span class="pc ${K.sel===p.pid?'sel':''}" data-k="p${p.pid}" data-pid="${p.pid}" style="--c:${pcol(p.pid)}"><i>${p.pid}</i>${esc(p.name)}</span>`}
+  function draw(){flip($('#queues',body),()=>{$('#queues',body).innerHTML=Q.map(([k,l,s])=>`<div class="qrow"><div class="qlab">${l}<small>${s}</small></div><div class="q ${k==='running'?'cpu':''}">${K.procs.filter(p=>p.state===k).map(chip).join('')||`<span class="muted small" style="padding:0 6px">${k==='running'?'idle — dispatch someone':'empty'}</span>`}</div></div>`).join('')});
+    const p=kp(K.sel);$('#csN',body).textContent=K.cs;
+    if(p){$('#pcbT',body).innerHTML=`<span class="pid" style="--c:${pcol(p.pid)}">${p.pid}</span>`;
+     $('#pcb',body).innerHTML=[['PID',p.pid],['PPID (parent)',p.ppid||'—'],['name',p.name],['state',p.state.toUpperCase()],['program counter','0x'+p.pc.toString(16)],['registers',`eax=${(p.pid*37)%256} esp=0x7ff${(p.pid*13).toString(16)}`],['priority',p.prio],['memory base / limit',`0x${p.base.toString(16)} / 4 KB`],['CPU time used',p.cpu+' ticks'],['open files',p.files.join(', ')],['waiting on',p.io||'—']].map(([a,b])=>`<div><span>${a}</span><span>${esc(b)}</span></div>`).join('')}
+    const kids=pid=>K.procs.filter(p=>p.ppid===pid);const line=(p,pre,last)=>pre+(p.ppid?(last?'└─ ':'├─ '):'')+`${p.name} (${p.pid})${p.state==='terminated'?' ✕':''}\n`+kids(p.pid).map((c,i,a)=>line(c,pre+(p.ppid?(last?'   ':'│  '):''),i===a.length-1)).join('');
+    $('#tree',body).textContent=line(kp(1),'',true);
+    $$('#pact [data-a]',body).forEach(b=>{const a=b.dataset.a;const st=p?.state;b.disabled=a==='auto'?false:a==='fork'?!(p&&st!=='terminated'):a==='admit'?!K.procs.some(x=>x.state==='new'):a==='dispatch'?!K.procs.some(x=>x.state==='ready'):a==='intr'||a==='io'||a==='exit'?!K.procs.some(x=>x.state==='running'):a==='iodone'?!K.procs.some(x=>x.state==='waiting'&&x.pid!==1):false});
+  }
+  const L=s=>logTo($('#plog',body),s),T=(e,txt)=>{drawSD(e);$('#trans',body).textContent=txt};
+  const running=()=>K.procs.find(p=>p.state==='running');
+  function act(a){let p=kp(K.sel);const r=running();
+    if(a==='fork'){if(!p||p.state==='terminated')return;const c={...p,pid:K.next++,ppid:p.pid,name:NAMES[rnd(0,NAMES.length-1)],state:'new',cpu:0,prio:rnd(1,6),io:'',files:[...p.files]};c.base=c.pid*4096;c.pc=0x400000+c.pid*0x1a0;K.procs.push(c);K.sel=c.pid;
+      L(`<b>fork()</b> by ${p.name}(${p.pid}) → child <b>${c.name}(${c.pid})</b>, copy of parent’s PCB`);T('',`fork(): parent ${p.pid} → child ${c.pid}`)}
+    else if(a==='admit'){const n=K.procs.find(x=>x.state==='new');n.state='ready';L(`admit ${n.name}(${n.pid}) → ready queue`);T('admit','new → ready')}
+    else if(a==='dispatch'){const n=K.procs.find(x=>x.state==='ready');if(r){r.state='ready';K.procs.push(K.procs.splice(K.procs.indexOf(r),1)[0]);L(`context switch: save PCB of ${r.name}(${r.pid})`)}
+      n.state='running';K.cs++;K.procs.push(K.procs.splice(K.procs.indexOf(n),1)[0]);L(`<b>dispatch</b> ${n.name}(${n.pid}) — load its PCB, jump to PC 0x${n.pc.toString(16)}`);T('dispatch','ready → running')}
+    else if(a==='intr'){r.state='ready';K.procs.push(K.procs.splice(K.procs.indexOf(r),1)[0]);L(`timer interrupt: ${r.name}(${r.pid}) preempted → back of ready queue`);T('intr','running → ready')}
+    else if(a==='io'){r.state='waiting';r.io=['disk read','keyboard','network packet','printer'][rnd(0,3)];L(`${r.name}(${r.pid}) requests I/O (${r.io}) → device queue`);T('io','running → waiting')}
+    else if(a==='iodone'){let w=(p&&p.state==='waiting'&&p.pid!==1)?p:K.procs.find(x=>x.state==='waiting'&&x.pid!==1);w.state='ready';w.io='';K.procs.push(K.procs.splice(K.procs.indexOf(w),1)[0]);L(`I/O complete → interrupt → ${w.name}(${w.pid}) ready again`);T('iodone','waiting → ready')}
+    else if(a==='exit'){r.state='terminated';r.io='';L(`${r.name}(${r.pid}) calls exit() — memory freed, parent notified`);T('exit','running → terminated');
+      K.procs.filter(c=>c.ppid===r.pid&&c.state!=='terminated').forEach(c=>{c.ppid=1;L(`orphan ${c.name}(${c.pid}) adopted by init`)})}
+    if(K.procs.filter(x=>x.state==='terminated').length>4){const old=K.procs.find(x=>x.state==='terminated');K.procs.splice(K.procs.indexOf(old),1);if(K.sel===old.pid)K.sel=null}
+    draw();
+  }
+  body.addEventListener('click',e=>{const c=e.target.closest('[data-pid]');if(c){K.sel=+c.dataset.pid;draw();return}
+    const b=e.target.closest('[data-a]');if(!b||b.disabled)return;
+    if(b.dataset.a==='auto'){if(K.auto){clearInterval(K.auto);K.auto=null;b.innerHTML=ic('play')+' Auto-run';return}
+      b.innerHTML=ic('pause')+' Pause';K.auto=every(()=>{const r=running();
+        if(r)r.cpu++,r.pc+=rnd(4,40);
+        const opts=[];if(!r&&K.procs.some(x=>x.state==='ready'))opts.push('dispatch','dispatch');
+        if(r)opts.push('intr','intr','io','exit');if(K.procs.some(x=>x.state==='new'))opts.push('admit');
+        if(K.procs.some(x=>x.state==='waiting'&&x.pid!==1))opts.push('iodone','iodone');
+        if(K.procs.filter(x=>x.state!=='terminated').length<7)opts.push('forkr');
+        if(r&&K.procs.some(x=>x.state==='ready'))opts.push('dispatch');
+        let a=opts[rnd(0,opts.length-1)];if(!a)return;if(a==='forkr'){const al=K.procs.filter(x=>x.state!=='terminated'&&x.pid!==1);K.sel=al[rnd(0,al.length-1)].pid;a='fork'}act(a)},1300/speed.v);
+      cleanups.push(()=>{K.auto=null});return}
+    act(b.dataset.a)});
+  drawSD('');draw();
+};
+
+/* ================= CH2 CPU SCHEDULING ================= */
+const PNAME=['a.out','ls','chrome','spotify','gcc','vim','zoom','python3'];
+const ALGOS=[['fcfs','FCFS'],['sjf','SJF'],['srtf','SRTF'],['pnp','Priority'],['pp','Priority (pre)'],['rr','Round Robin']];
+function schedule(algo,P,q){
+  const n=P.length,rem=P.map(p=>p.bt),first=Array(n).fill(-1),ct=Array(n).fill(0),tl=[];
+  let t=0,done=0,cur=-1,ql=0,rq=[],pend=-1;
+  const order=P.map((p,i)=>i).sort((a,b)=>P[a].at-P[b].at||a-b);
+  const best=(list,key)=>list.reduce((b,i)=>b<0||key(i)<key(b)||(key(i)===key(b)&&(P[i].at<P[b].at||(P[i].at===P[b].at&&i<b)))?i:b,-1);
+  while(done<n&&t<2000){
+    order.forEach(i=>{if(P[i].at===t)rq.push(i)});
+    if(pend>=0){rq.push(pend);pend=-1}
+    if(algo==='srtf'||algo==='pp'){const key=algo==='srtf'?i=>rem[i]:i=>P[i].pr;const all=cur>=0?[cur,...rq]:rq.slice();const b=best(all,key);
+      if(b>=0&&b!==cur){if(cur>=0&&key(b)===key(cur))void 0;else{if(cur>=0)rq.push(cur);cur=b;rq=rq.filter(x=>x!==b)}}}
+    else if(cur<0&&rq.length){let b;if(algo==='fcfs'||algo==='rr')b=rq[0];else b=best(rq,algo==='sjf'?i=>P[i].bt:i=>P[i].pr);cur=b;rq=rq.filter(x=>x!==b);ql=0}
+    if(cur<0){tl.push({pid:null,ready:[]});t++;continue}
+    if(first[cur]<0)first[cur]=t;
+    tl.push({pid:cur,ready:rq.slice()});rem[cur]--;t++;ql++;
+    if(rem[cur]===0){ct[cur]=t;done++;cur=-1;ql=0}
+    else if(algo==='rr'&&ql>=q){pend=cur;cur=-1;ql=0}
+  }
+  const res=P.map((p,i)=>({ct:ct[i],tat:ct[i]-p.at,wt:ct[i]-p.at-p.bt,rt:first[i]-p.at}));
+  let cs=0;for(let i=1;i<tl.length;i++)if(tl[i].pid!==null&&tl[i-1].pid!==null&&tl[i].pid!==tl[i-1].pid)cs++;
+  return{tl,res,cs,avg:k=>sum(res.map(r=>r[k]))/n};
+}
+function segs(tl,upto){const s=[];for(let i=0;i<Math.min(upto,tl.length);i++){const p=tl[i].pid;if(s.length&&s[s.length-1].pid===p)s[s.length-1].e=i+1;else s.push({pid:p,s:i,e:i+1})}return s}
+MOD.cpu=(v)=>{
+  let P=store.get('cpuP',[{at:0,bt:8,pr:3},{at:1,bt:4,pr:1},{at:2,bt:9,pr:4},{at:3,bt:5,pr:2},{at:4,bt:2,pr:5}]);
+  let algo='fcfs',q=2,R=null,t=0,timer=null;
+  const body=page(v,{title:'Who gets the CPU next?',
+   lede:'a.out, ls, chrome and friends are all in the ready queue, and there is one CPU. The <b>short-term scheduler</b> picks one; the <b>dispatcher</b> hands it the CPU. Different rules give very different waiting times. Edit the table with your exam question and press play.',
+   steps:[
+    {t:'FCFS',say:'<b>First come, first served.</b> A queue at a ticket counter — simple, non-preemptive. Press <b>Play</b>. Notice how the short jobs wait behind the long P1: the <b>convoy effect</b>.'},
+    {t:'SJF',say:'Pick <b>SJF</b>. When the CPU frees up, the job with the smallest burst runs. It gives the <b>minimum average waiting time</b> — but you can’t really know burst times in advance.'},
+    {t:'SRTF',say:'<b>SRTF</b> is preemptive SJF: if a new arrival has a shorter <i>remaining</i> time, it kicks the running job off. Watch the Gantt chart split up.'},
+    {t:'Priority',say:'<b>Priority</b>: smaller number = higher priority. Low-priority jobs can <b>starve</b>; the fix is <b>aging</b> (slowly raise the priority of waiting jobs).'},
+    {t:'Round Robin',say:'<b>RR</b> gives each process a time quantum, then sends it to the back of the queue. Change the quantum: tiny q = many context switches; huge q = becomes FCFS.'},
+    {t:'Compare',say:'Scroll to <b>Compare all algorithms</b>. Same input, six answers. Shortest bar wins on average waiting time.'}]});
+  body.innerHTML=`<div class="grid g2">
+   <div class="grid" style="align-content:start">
+    <div class="card w"><div class="cardhead">${seg('algo',ALGOS,algo)}<label class="lab sp" id="qwrap" style="visibility:hidden">quantum <input type="number" id="qin" min="1" max="10" value="${q}"></label></div>
+     <div class="row" style="margin-bottom:12px"><button class="btn dark" id="play">${ic('play')} Play</button><button class="btn" id="stp">${ic('step')} Step</button><button class="btn" id="all">Finish</button><button class="btn" id="rst">${ic('reset')} Reset</button>
+      <span class="sp" style="margin-left:auto;font:700 22px var(--mono)">t = <span id="clk">0</span></span></div>
+     <div class="grid" style="grid-template-columns:150px minmax(0,1fr);gap:10px;margin-bottom:12px">
+      <div class="card yellow" style="padding:12px;text-align:center"><div class="small">CPU</div><div id="cpuNow" style="min-height:44px;display:grid;place-items:center;font:700 26px var(--mono)">—</div></div>
+      <div class="card" style="padding:12px"><div class="small">Ready queue</div><div class="q" id="rq" style="margin-top:6px;border:0;background:none;padding:0"></div></div></div>
+     <div class="gantt" id="gantt"></div><div class="gticks" id="gticks"></div>
+     <div class="hand" id="cpuSay" style="margin-top:6px;min-height:26px"></div>
+    </div>
+    <div class="card w"><div class="cardhead"><h3>Results</h3><span class="sp small muted">TAT = CT − AT · WT = TAT − BT · RT = first run − AT</span></div><div class="scroll"><table class="t" id="rtab"></table></div></div>
+   </div>
+   <div class="grid" style="align-content:start">
+    <div class="card"><div class="cardhead"><h3>Processes</h3><span class="sp row"><button class="btn" id="addP">+ Add</button><button class="btn" id="rndP">Random</button></span></div>
+     <div class="scroll"><table class="t" id="ptab"></table></div><p class="small muted" style="margin:8px 0 0">Priority: lower number = higher priority.</p></div>
+    <div class="grid g2e"><div class="stat card pink"><span class="k">Avg waiting</span><span class="v" id="aw">—</span></div><div class="stat card blue"><span class="k">Avg turnaround</span><span class="v" id="at">—</span></div>
+     <div class="stat card mint"><span class="k">Avg response</span><span class="v" id="ar">—</span></div><div class="stat card peach"><span class="k">Context switches</span><span class="v" id="acs">—</span></div></div>
+    <div class="card"><h3>Compare all algorithms — avg waiting time</h3><div id="cmp"></div></div>
+    ${exam('Draw the Gantt chart first, then fill CT from it. Check: Σ BT + idle time = last CT. In RR, a process arriving at the same moment a quantum expires joins the queue <i>before</i> the preempted one.')}
+   </div></div>`;
+  const B=s=>$(s,body);
+  function ptab(){B('#ptab').innerHTML=`<tr><th>PID</th><th class="n">Arrival</th><th class="n">Burst</th><th class="n">Priority</th><th></th></tr>`+P.map((p,i)=>`<tr><td><span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span> <span class="small muted">${PNAME[i]}</span></td><td class="n"><input type="number" min="0" max="50" value="${p.at}" data-i="${i}" data-f="at" aria-label="arrival P${i+1}"></td><td class="n"><input type="number" min="1" max="30" value="${p.bt}" data-i="${i}" data-f="bt" aria-label="burst P${i+1}"></td><td class="n"><input type="number" min="0" max="20" value="${p.pr}" data-i="${i}" data-f="pr" aria-label="priority P${i+1}"></td><td>${P.length>1?`<button class="chip" data-del="${i}" aria-label="remove">✕</button>`:''}</td></tr>`).join('')}
+  function compute(){R=schedule(algo,P,q);t=0;stop();render();compare();store.set('cpuP',P)}
+  function render(){const T=R.tl.length,s=segs(R.tl,t);
+    B('#gantt').innerHTML=s.map(g=>`<div class="gseg ${g.pid===null?'idle':''}" style="width:${(g.e-g.s)/T*100}%;--c:${g.pid===null?'':pcol(g.pid+1)}">${g.pid===null?'idle':'P'+(g.pid+1)}</div>`).join('');
+    const ticks=new Set([0]);s.forEach(g=>ticks.add(g.e));B('#gticks').innerHTML=[...ticks].map(x=>`<span style="left:${x/T*100}%">${x}</span>`).join('');
+    B('#clk').textContent=t;const cur=t>0?R.tl[t-1]:null;
+    B('#cpuNow').innerHTML=cur&&cur.pid!==null&&t<=T?`<span class="pid" style="--c:${pcol(cur.pid+1)};font-size:18px;height:36px;min-width:52px">P${cur.pid+1}</span>`:'—';
+    B('#rq').innerHTML=(cur?cur.ready:[]).map(i=>`<span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span>`).join('')||'<span class="muted small">empty</span>';
+    const fin=i=>R.res[i].ct<=t;
+    B('#rtab').innerHTML=`<tr><th>PID</th><th class="n">AT</th><th class="n">BT</th>${algo[0]==='p'?'<th class="n">Pri</th>':''}<th class="n">CT</th><th class="n">TAT</th><th class="n">WT</th><th class="n">RT</th></tr>`+P.map((p,i)=>`<tr><td><span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span></td><td class="n">${p.at}</td><td class="n">${p.bt}</td>${algo[0]==='p'?`<td class="n">${p.pr}</td>`:''}${['ct','tat','wt','rt'].map(k=>`<td class="n">${fin(i)?R.res[i][k]:'·'}</td>`).join('')}</tr>`).join('');
+    const all=t>=T;B('#aw').textContent=all?fmt(R.avg('wt')):'…';B('#at').textContent=all?fmt(R.avg('tat')):'…';B('#ar').textContent=all?fmt(R.avg('rt')):'…';B('#acs').textContent=all?R.cs:'…';
+    const say=B('#cpuSay');if(t===0)say.textContent='press play — the clock starts at 0';else if(all)say.textContent=`all done at t = ${T}. average waiting time ${fmt(R.avg('wt'))}`;
+    else{const prev=t>1?R.tl[t-2].pid:null;say.textContent=cur.pid===null?'CPU idle — nobody has arrived yet':prev!==cur.pid&&prev!==null?`context switch → P${cur.pid+1}`:`P${cur.pid+1} running`}}
+  function compare(){const rows=ALGOS.map(([k,l],i)=>{const r=schedule(k,P,q);return{k:l+(k==='rr'?` q=${q}`:''),v:r.avg('wt'),c:PC[i]}});B('#cmp').innerHTML=bars(rows)}
+  function stop(){if(timer){clearInterval(timer);timer=null}B('#play').innerHTML=ic('play')+' Play'}
+  function step(){if(t<R.tl.length){t++;render()}else stop()}
+  B('#play').onclick=()=>{if(timer){stop();return}if(t>=R.tl.length)t=0;B('#play').innerHTML=ic('pause')+' Pause';timer=every(step,520/speed.v)};
+  B('#stp').onclick=()=>{stop();step()};B('#all').onclick=()=>{stop();t=R.tl.length;render()};B('#rst').onclick=()=>{stop();t=0;render()};
+  onSeg(body,'algo',a=>{algo=a;B('#qwrap').style.visibility=a==='rr'?'visible':'hidden';compute()});
+  B('#qin').oninput=e=>{q=Math.max(1,+e.target.value||1);compute()};
+  B('#ptab').addEventListener('input',e=>{const i=e.target.dataset.i;if(i==null)return;P[i][e.target.dataset.f]=Math.max(e.target.dataset.f==='bt'?1:0,+e.target.value||0);compute()});
+  B('#ptab').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(d){P.splice(+d.dataset.del,1);ptab();compute()}});
+  B('#addP').onclick=()=>{if(P.length>=8)return toast('8 processes is plenty');P.push({at:rnd(0,8),bt:rnd(1,9),pr:rnd(1,6)});ptab();compute()};
+  B('#rndP').onclick=()=>{P=Array.from({length:rnd(4,6)},()=>({at:rnd(0,8),bt:rnd(1,9),pr:rnd(1,6)}));ptab();compute()};
+  ptab();compute();
+};
+
+/* ===== CFS vs EEVDF engine (1 core, 1 ms ticks) ===== */
+const cfW=n=>Math.round(1024/Math.pow(1.25,n));
+function cfSim(T,kind){
+ const n=T.length,w=T.map(t=>cfW(t.ni)),rem=T.map(t=>t.b),vr=Array(n).fill(0),dl=Array(n).fill(0),arr=Array(n).fill(false);
+ const tl=[],sn=[],first=Array(n).fill(-1),done=Array(n).fill(-1),wait=Array(n).fill(0),mw=Array(n).fill(0);
+ let cur=-1,used=0,minv=0,t=0;
+ const rdy=()=>T.map((_,i)=>i).filter(i=>arr[i]&&rem[i]>0);
+ const sw=r=>r.reduce((s,i)=>s+w[i],0);
+ const Vf=r=>r.reduce((s,i)=>s+w[i]*vr[i],0)/sw(r);
+ const sl=i=>kind=='cfs'?Math.max(1,Math.round(6*w[i]/sw(rdy()))):T[i].s;
+ const dd=i=>vr[i]+T[i].s*1024/w[i];
+ while(t<3000&&rem.some(x=>x>0)){
+  for(let i=0;i<n;i++)if(!arr[i]&&T[i].a<=t){
+   arr[i]=true;const r=rdy().filter(j=>j!=i);
+   if(kind=='cfs')vr[i]=Math.max(0,minv-3);else{vr[i]=r.length?Vf(r):0;dl[i]=dd(i)}
+   if(cur>=0&&rem[cur]>0&&(kind=='cfs'?vr[cur]-vr[i]>1:dl[i]<dl[cur]))cur=-1;
+  }
+  const r=rdy();
+  if(cur>=0&&(rem[cur]<=0||used>=sl(cur))){if(kind=='eevdf'&&rem[cur]>0)dl[cur]=dd(cur);cur=-1}
+  if(cur<0&&r.length){
+   if(kind=='cfs')cur=r.reduce((a,b)=>vr[b]<vr[a]?b:a);
+   else{const V=Vf(r),el=r.filter(i=>V-vr[i]>=-1e-9);cur=(el.length?el:r).reduce((a,b)=>dl[b]<dl[a]?b:a)}
+   used=0;
+  }
+  const V=r.length?Vf(r):0;
+  sn.push({run:cur,V,rows:T.map((_,i)=>({v:vr[i],lag:arr[i]&&rem[i]>0?V-vr[i]:null,d:dl[i],st:!arr[i]?'–':rem[i]<=0?'done':i==cur?'running':'ready'}))});
+  tl.push(cur);
+  r.forEach(i=>{if(i==cur)wait[i]=0;else{wait[i]++;mw[i]=Math.max(mw[i],wait[i])}});
+  if(cur>=0){
+   if(first[cur]<0)first[cur]=t;
+   rem[cur]--;vr[cur]+=1024/w[cur];used++;
+   if(rem[cur]==0)done[cur]=t+1;
+   minv=Math.max(minv,Math.min(vr[cur],...rdy().map(i=>vr[i])));
+  }
+  t++;
+ }
+ /* shares are measured over the window where everybody is still competing: 0 … first completion */
+ const end=Math.min(...done.filter(x=>x>0),tl.length)||tl.length;
+ const act=Array(n).fill(0),idl=Array(n).fill(0);
+ for(let k=0;k<end;k++){
+  if(tl[k]>=0)act[tl[k]]++;
+  const rs=sn[k].rows.map((x,i)=>x.st=='ready'||x.st=='running'?i:-1).filter(i=>i>=0),s=sw(rs);
+  rs.forEach(i=>idl[i]+=w[i]/s);
+ }
+ const st=T.map((x,i)=>({rt:first[i]<0?null:first[i]-x.a,tat:done[i]<0?null:done[i]-x.a,wt:done[i]<0?null:done[i]-x.a-x.b,mw:mw[i],act:act[i]/end,idl:idl[i]/end}));
+ return{tl,sn,st,w,len:tl.length,end};
+}
+const CF_PRE=[
+ {k:'video',t:'Video call + batch jobs',T:[['Batch A',0,30,0,4],['Batch B',0,30,0,4],['Video',0,14,0,1]]},
+ {k:'nice',t:'Nice 0 vs nice 5',T:[['A',0,30,0,4],['B',0,30,5,4]]},
+ {k:'mixed',t:'Mixed arrivals',T:[['P1',0,12,0,4],['P2',2,6,-3,2],['P3',4,8,3,3],['P4',5,4,0,1]]}
+];
+const cfLoad=p=>p.T.map(x=>({n:x[0],a:x[1],b:x[2],ni:x[3],s:x[4]}));
+const cfSw=r=>{let c=0;for(let i=1;i<r.tl.length;i++)if(r.tl[i]>=0&&r.tl[i-1]>=0&&r.tl[i]!==r.tl[i-1])c++;return c};
+const cfAvg=a=>a.reduce((x,y)=>x+(y||0),0)/Math.max(1,a.length);
+function cfMetrics(r){const s=r.st;return{rt:cfAvg(s.map(x=>x.rt)),wt:cfAvg(s.map(x=>x.wt)),mw:Math.max(...s.map(x=>x.mw)),cs:cfSw(r),fe:cfAvg(s.map(x=>Math.abs(x.act-x.idl)*100))}}
+/* ===== tiny TeX-style renderer: \frac \sum \min \text _ ^ ... ===== */
+function texHTML(src){
+ let i=0;const N=src.length;
+ const SYM={cdot:'·',times:'×',ge:'≥',le:'≤',ne:'≠',approx:'≈',to:'→',leftarrow:'←',Rightarrow:'⇒',ell:'ℓ',Delta:'Δ',lambda:'λ',infty:'∞',in:'∈'};
+ const OPS=new Set(['cdot','times','ge','le','ne','approx','to','leftarrow','Rightarrow','in']);
+ const FN=new Set(['min','max','arg']);
+ const SP={',':'sp1',';':'sp2',' ':'sp2',quad:'sp4',qquad:'sp8'};
+ const ws=()=>{while(src[i]===' '||src[i]==='\n')i++};
+ const rawTxt=()=>{ws();let s='';if(src[i]==='{'){i++;while(i<N&&src[i]!=='}')s+=src[i++];i++}else s=src[i++]||'';return s};
+ const grp=()=>{ws();if(src[i]==='{'){i++;const h=seq('}');i++;return h}return atom().h};
+ function atom(){
+  const c=src[i];
+  if(c==='\\'){i++;let n='';
+   if(/[a-zA-Z]/.test(src[i]||'')){while(i<N&&/[a-zA-Z]/.test(src[i]))n+=src[i++]}else n=src[i++]||'';
+   if(n==='frac'){const a=grp(),b=grp();return{h:`<span class="mf"><span class="mn">${a}</span><span class="md">${b}</span></span>`}}
+   if(n==='text'||n==='mathrm')return{h:`<span class="mt">${esc(rawTxt())}</span>`};
+   if(n==='sum')return{h:'∑',lim:1,big:1};
+   if(FN.has(n))return{h:`<span class="mt">${n}</span>`,lim:n==='arg'?0:1};
+   if(n==='left'||n==='right'){const p=src[i++];return{h:p==='.'?'':`<span class="mp">${p}</span>`}}
+   if(SYM[n])return{h:OPS.has(n)?`<span class="mo">${SYM[n]}</span>`:SYM[n]};
+   if(SP[n])return{h:`<span class="${SP[n]}"></span>`};
+   return{h:esc(n)};
+  }
+  i++;
+  if(c==='{'){const h=seq('}');i++;return{h}}
+  if(/[0-9.]/.test(c))return{h:c};
+  if(/[a-zA-Z]/.test(c))return{h:`<i>${c}</i>`};
+  if(c==='='||c==='+')return{h:`<span class="mo">${c}</span>`};
+  if(c==='-')return{h:'<span class="mo">−</span>'};
+  if(c==='<')return{h:'<span class="mo">&lt;</span>'};
+  if(c==='>')return{h:'<span class="mo">&gt;</span>'};
+  if(c==='|')return{h:'∣'};
+  return{h:esc(c)};
+ }
+ function item(){
+  ws();const a=atom();let up='',dn='',hu=0,hd=0;
+  for(;;){ws();if(src[i]==='_'){i++;dn=grp();hd=1}else if(src[i]==='^'){i++;up=grp();hu=1}else break}
+  if(!hu&&!hd)return a.h;
+  if(a.lim)return`<span class="ml"><span class="mu">${up}</span><span class="mb${a.big?' big':''}">${a.h}</span><span class="mw">${dn}</span></span>`;
+  if(hu&&hd)return a.h+`<span class="mss"><sup>${up}</sup><sub>${dn}</sub></span>`;
+  return a.h+(hu?`<sup>${up}</sup>`:`<sub>${dn}</sub>`);
+ }
+ function seq(end){let h='';while(i<N&&src[i]!==end)h+=item();return h}
+ return seq('\u0000');
+}
+const tex=(s,block)=>`<span class="tex${block?' d':''}">${texHTML(s)}</span>`;
+
+/* ================= STOP 1: THE PROCESS WORLD ================= */
+const GLYPH={
+ music:'<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+ code:'<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+ chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+ term:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
+ note:'<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>',
+ cam:'<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3z"/>',
+ game:'<rect x="3" y="8" width="18" height="9" rx="4"/><path d="M7 12.5h3M8.5 11v3M15 12h.01M17 13.5h.01"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ down:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+ print:'<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'};
+const WORLD=[
+ {n:'spotify',g:'music',c:'#BDE7CF',pid:2210,s:'waiting',run:'decoding the song you’re playing',io:'the next 10 seconds of the song from disk'},
+ {n:'chrome',g:'globe',c:'#F7DA6A',pid:1984,s:'ready',run:'drawing the web page',io:'a reply from the network'},
+ {n:'vscode',g:'code',c:'#B9CDF4',pid:3051,s:'running',run:'highlighting your code',io:'your file to be saved to disk'},
+ {n:'whatsapp',g:'chat',c:'#BDE7CF',pid:1402,s:'waiting',run:'showing new messages',io:'a message to arrive'},
+ {n:'bash',g:'term',c:'#D9CBF4',pid:100,s:'waiting',run:'running your command',io:'you to type something'},
+ {n:'notepad',g:'note',c:'#F5B8D4',pid:2048,s:'ready',run:'putting your text on screen',io:'notes.txt to be read from disk'},
+ {n:'zoom',g:'cam',c:'#A9DFE0',pid:4120,s:'ready',run:'compressing your video',io:'the next camera frame'},
+ {n:'minecraft',g:'game',c:'#F9C9A7',pid:5003,s:'ready',run:'computing the next frame',io:'textures from disk'},
+ {n:'clock',g:'clock',c:'#E3E58F',pid:311,s:'waiting',run:'updating the time',io:'the next second to pass'},
+ {n:'updater',g:'down',c:'#F4A99B',pid:877,s:'ready',run:'unpacking an update',io:'a file to download'},
+ {n:'printd',g:'print',c:'#C7D8C1',pid:640,s:'waiting',run:'formatting a page',io:'the printer to be ready'},
+ {n:'gcc',g:'gear',c:'#D9CBF4',pid:6012,s:'ready',run:'compiling lab6.c',io:'stdio.h to be read from disk'}];
+const gsvg=(g,sz=26)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="#191816" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${GLYPH[g]}</svg>`;
+let chosenProc=null;
+MOD.processes=(v)=>{
+  const SC={new:'var(--card)',ready:'var(--yellow)',running:'var(--mint)',waiting:'var(--lilac)',terminated:'#e3dccf'};
+  function world(){
+    v.innerHTML=`<h1>Right now, 12 processes are alive inside this computer.</h1>
+     <p class="lede">Every app you open becomes a <b>process</b> — a program that is running. Most of them aren’t even on your screen. Only <b>one</b> can use the CPU at a time; the rest are <b>ready</b> (waiting for their turn) or <b>waiting</b> (for something like a file or the network). <span class="hand">Pick one to follow →</span></p>
+     <div class="pw-top"><div class="pw-cpu"><span class="small">CPU · running now</span><div id="pwCpu"></div></div><div class="row small"><span class="chip" style="background:var(--mint)">running</span><span class="chip" style="background:var(--yellow)">ready</span><span class="chip" style="background:var(--lilac)">waiting</span></div></div>
+     <div class="pw-grid" id="pwg">${WORLD.map((p,i)=>`<button class="pw" data-i="${i}" style="--c:${p.c};animation-delay:${-(i*0.37)%3}s"><span class="pw-ic">${gsvg(p.g)}</span><b>${p.n}</b><span class="mono">PID ${p.pid}</span><span class="stp" style="background:${SC[p.s]}">${p.s}</span></button>`).join('')}</div>`;
+    const tick=()=>{const r=WORLD.find(p=>p.s==='running');$('#pwCpu',v).innerHTML=`<span class="pid" style="--c:${r.c};height:34px;font-size:14px;padding:0 12px">${r.n} · ${r.pid}</span>`;
+      $$('.pw',v).forEach((b,i)=>{const s=$('.stp',b);s.textContent=WORLD[i].s;s.style.background=SC[WORLD[i].s]})};
+    every(()=>{const r=WORLD.find(p=>p.s==='running');const rd=WORLD.filter(p=>p.s==='ready');const w=WORLD.filter(p=>p.s==='waiting');
+      if(rd.length){r.s=Math.random()<.6?'ready':'waiting';rd[rnd(0,rd.length-1)].s='running'}if(w.length&&Math.random()<.7)w[rnd(0,w.length-1)].s='ready';tick()},1500/speed.v);
+    tick();
+    $('#pwg',v).addEventListener('click',e=>{const b=e.target.closest('.pw');if(!b)return;stopAll();follow(WORLD[+b.dataset.i])});
+  }
+  function follow(p){chosenProc=p;
+    const ST=[
+     ['new',`You open <b>${p.n}</b>. The OS creates a <b>PCB</b> for it — its ID card — and sets it up. State: <b>NEW</b>.`,'job queue'],
+     ['ready',`Its memory is ready, so it joins the <b>ready queue</b>. It can run — it just needs the CPU. <b>NEW → READY</b> (admitted).`,'ready queue'],
+     ['running',`The scheduler picks ${p.n}. It is now ${p.run}. <b>READY → RUNNING</b> (dispatch).`,'CPU'],
+     ['ready',`Timer interrupt! ${p.n}’s time slice is over, so another process gets a turn. Back to the queue: <b>RUNNING → READY</b>.`,'ready queue'],
+     ['running',`Its turn again: <b>READY → RUNNING</b>. The PCB is loaded, so it continues exactly where it stopped.`,'CPU'],
+     ['waiting',`Now it needs ${p.io}. It can’t continue until that arrives, so it gives up the CPU: <b>RUNNING → WAITING</b>.`,'device queue'],
+     ['ready',`Done! An interrupt says the data is here. But the CPU is busy with someone else, so ${p.n} goes to <b>READY</b> — not straight to running.`,'ready queue'],
+     ['running',`Picked again: <b>READY → RUNNING</b>.`,'CPU'],
+     ['terminated',`You close ${p.n}. It calls <b>exit()</b>: memory is freed and the PCB is removed. <b>RUNNING → TERMINATED</b>.`,'—']];
+    const EDGE={'new>ready':'admit','ready>running':'dispatch','running>ready':'intr','running>waiting':'io','waiting>ready':'iodone','running>terminated':'exit'};
+    let k=0,pc=0x401000+p.pid*16,cpu=0,auto=null;
+    v.innerHTML=`<div class="row" style="margin-top:14px"><button class="btn" id="backW">← Pick another process</button><span class="small muted">following one process out of 12</span></div>
+     <h1 style="display:flex;align-items:center;gap:14px"><span class="pw-ic big" style="--c:${p.c}">${gsvg(p.g,34)}</span>The life of ${p.n}</h1>
+     <p class="lede">A process moves between <b>five states</b>. Press <b>Next</b> (or Play) and watch ${p.n} travel through them — and its PCB change as it goes.</p>
+     <div class="grid g2"><div class="card w"><div class="fig"><svg viewBox="0 0 720 320" id="sd2"></svg></div>
+       <div class="story" id="story"></div>
+       <div class="row" style="margin-top:10px"><button class="btn" id="sb">← Back</button><button class="btn dark" id="sn">Next →</button><button class="btn" id="sp">${ic('play')} Play</button><span class="small muted" id="sk"></span></div></div>
+      <div class="grid" style="align-content:start"><div class="card pink"><div class="cardhead"><h3>PCB of ${p.n}</h3><span class="sp small">the kernel’s record</span></div><div class="pcb" id="pcb2"></div></div>
+       <div class="card"><h3>The five states</h3><div class="small" id="fives"></div></div></div></div>`;
+    const S={new:[80,70,'New'],ready:[260,165,'Ready'],running:[480,165,'Running'],waiting:[370,275,'Waiting'],terminated:[650,70,'Terminated']};
+    const E=[['admit','admitted','M128 86 Q170 125 205 150'],['dispatch','dispatch','M310 150 Q370 108 430 150'],['intr','interrupt','M430 180 Q370 222 310 180'],['io','I/O wait','M470 190 Q450 240 418 262'],['iodone','I/O done','M322 262 Q285 240 262 190'],['exit','exit','M525 150 Q585 100 604 86']];
+    const D={new:'Being created. PCB set up, not yet allowed to run.',ready:'Has everything except the CPU. Waits in the ready queue.',running:'Its instructions are executing on the CPU. Only one per CPU core.',waiting:'Blocked until some event (I/O, a message) happens.',terminated:'Finished. Resources returned, PCB about to be removed.'};
+    function draw(){const [st,txt,q]=ST[k],prev=k?ST[k-1][0]:null,hot=prev?EDGE[prev+'>'+st]:'';
+      let h=`<defs><marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#191816"/></marker><marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#D8558F"/></marker></defs>`;
+      E.forEach(e=>{const on=e[0]===hot,m=e[2].match(/Q(\d+) (\d+)/);h+=`<path d="${e[2]}" fill="none" stroke="${on?'#D8558F':'#191816'}" stroke-width="${on?4.5:1.8}" marker-end="url(#${on?'a3':'a2'})"/><text x="${m[1]}" y="${+m[2]+(['intr','io','iodone'].includes(e[0])?16:-8)}" text-anchor="middle" font-size="13" font-weight="${on?800:500}" fill="${on?'#D8558F':'#3a3833'}">${e[1]}</text>`});
+      Object.entries(S).forEach(([key,[x,y,l]])=>{const on=key===st;h+=`<rect x="${x-56}" y="${y-24}" width="112" height="48" rx="24" fill="${on?SC[key]:'var(--paper)'}" stroke="#191816" stroke-width="${on?3:1.8}"/><text x="${x}" y="${y+5}" text-anchor="middle" font-weight="800" font-size="15">${l}</text>`});
+      const [tx,ty]=S[st];$('#sdBase',v).innerHTML=h;$('#tokp',v).style.transform=st==='waiting'?`translate(${tx-96}px,${ty}px)`:`translate(${tx}px,${ty-50}px)`;
+      $('#story',v).innerHTML=`<div class="note" style="font-size:24px">step ${k+1} of ${ST.length}</div><div style="font-size:17px">${txt}</div>`;
+      $('#sk',v).textContent=`now in: ${q}`;
+      if(st==='running')cpu+=0;
+      const regs=st==='terminated'?'—':`eax=${(p.pid*7+k*13)%256} esp=0x7ffe${(k*24).toString(16)}`;
+      $('#pcb2',v).innerHTML=[['PID',p.pid],['program',p.n],['state',st.toUpperCase()],['program counter',st==='terminated'?'—':'0x'+(pc+k*0x2c).toString(16)],['registers',regs],['CPU time used',ST.slice(0,k+1).filter(x=>x[0]==='running').length*4+' ms'],['in queue',q],['waiting for',st==='waiting'?p.io:'—'],['open files','stdin, stdout, stderr'+(p.g==='note'?', notes.txt':'')]].map(([a,b])=>`<div><span>${a}</span><span>${esc(String(b))}</span></div>`).join('');
+      $('#pcb2',v).parentElement.classList.remove('pulse');void $('#pcb2',v).offsetWidth;$('#pcb2',v).parentElement.classList.add('pulse');
+      const seen=new Set(ST.slice(0,k+1).map(x=>x[0]));
+      $('#fives',v).innerHTML=Object.keys(S).map(key=>`<div class="five ${key===st?'on':''} ${seen.has(key)?'seen':''}" style="--c:${SC[key]}"><b>${S[key][2]}</b> ${D[key]}</div>`).join('');
+      $('#sb',v).disabled=k===0;$('#sn',v).textContent=k===ST.length-1?'What happens next? →':'Next →';}
+    const next=()=>{if(k<ST.length-1){k++;draw()}else{if(auto){clearInterval(auto);auto=null}question(p)}};
+    $('#sn',v).onclick=next;$('#sb',v).onclick=()=>{if(k){k--;draw()}};
+    $('#sp',v).onclick=e=>{const b=e.currentTarget;if(auto){clearInterval(auto);auto=null;b.innerHTML=ic('play')+' Play';return}b.innerHTML=ic('pause')+' Pause';auto=every(()=>{if(k<ST.length-1){k++;draw()}else{clearInterval(auto);auto=null;b.innerHTML=ic('play')+' Play';later(()=>question(p),1200)}},2600/speed.v)};
+    $('#backW',v).onclick=()=>{stopAll();world()};
+    $('#sd2',v).innerHTML=`<g id="sdBase"></g><g id="tokp" style="transition:transform .8s cubic-bezier(.4,1.4,.5,1);transform:translate(80px,18px)"><circle r="20" fill="${p.c}" stroke="#191816" stroke-width="2"/><g transform="translate(-11,-11)">${gsvg(p.g,22)}</g></g>`;
+    draw();
+  }
+  function question(p){
+    const others=WORLD.filter(x=>x!==p).slice(0,11);
+    const m=document.createElement('div');m.className='modal';m.innerHTML=`<div class="dlg"><div class="tbar"><i style="background:var(--pink)"></i><i style="background:var(--yellow)"></i><i style="background:var(--mint)"></i><span>tinykernel — a question</span></div>
+     <div class="dlg-b"><div class="note" style="font-size:26px">wait a second…</div><h2 style="font-size:26px;margin:4px 0 8px">${p.n} wasn’t alone.</h2>
+      <p style="margin:0 0 10px">While ${p.n} was in the ready queue, these processes were <b>ready too</b> — and there is only <b>one CPU</b>.</p>
+      <div class="dq">${others.map(o=>`<span class="pid" style="--c:${o.c}">${o.n}</span>`).join('')}</div>
+      <p style="margin:12px 0 8px;font-weight:700;font-size:18px">When the CPU becomes free, who should get it?</p>
+      <div class="dopts">${[['fcfs','Whoever came first'],['sjf','Whoever will finish fastest'],['pr','The most important one'],['rr','Everyone gets a short turn']].map(o=>`<button class="btn" data-o="${o[0]}">${o[1]}</button>`).join('')}</div>
+      <div id="dres"></div></div></div>`;
+    document.body.appendChild(m);cleanups.push(()=>m.remove());
+    const N={fcfs:['First-Come, First-Served (FCFS)','Fair and simple — like a queue at a ticket counter.'],sjf:['Shortest-Job-First (SJF)','Gives the lowest average waiting time.'],pr:['Priority scheduling','Important work first — your video call beats a background update.'],rr:['Round Robin (RR)','Everyone gets a time slice in turn — great for interactive systems.']};
+    m.addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(b){$$('[data-o]',m).forEach(x=>x.classList.toggle('y',x===b));const [a,d]=N[b.dataset.o];
+      $('#dres',m).innerHTML=`<div class="card mint" style="margin-top:14px"><b>You just invented a scheduling algorithm: ${a}.</b><br><span class="small">${d} Every other option is a real algorithm too. The part of the OS that makes this choice is the <b>CPU scheduler</b> — and each choice has a hidden cost.</span><div class="row" style="margin-top:10px"><button class="btn dark" id="goS">Meet the CPU scheduler →</button></div></div>`;
+      $('#goS',m).onclick=()=>{m.remove();go('cpu')}}});
+  }
+  world();
+};
+
+/* ================= STOP 2: CPU SCHEDULING — LEVELS ================= */
+const cpuPlayground=MOD.cpu;
+const DA=[{at:0,bt:24,pr:0},{at:0,bt:3,pr:0},{at:0,bt:3,pr:0}];
+const DB=[{at:0,bt:6,pr:0},{at:0,bt:8,pr:0},{at:0,bt:7,pr:0},{at:0,bt:3,pr:0}];
+const DC=[{at:0,bt:8,pr:0},{at:1,bt:4,pr:0},{at:2,bt:9,pr:0},{at:3,bt:5,pr:0}];
+const DP=[{at:0,bt:10,pr:3},{at:0,bt:1,pr:1},{at:0,bt:2,pr:4},{at:0,bt:1,pr:5},{at:0,bt:5,pr:2}];
+function miniG(algo,P,q=4){const R=schedule(algo,P,q),s=segs(R.tl,R.tl.length),T=R.tl.length;const ticks=[0,...s.map(g=>g.e)];
+  return `<div class="gantt" style="height:40px">${s.map(g=>`<div class="gseg ${g.pid===null?'idle':''}" style="width:${(g.e-g.s)/T*100}%;--c:${g.pid===null?'':pcol(g.pid+1)};animation:none">${g.pid===null?'':'P'+(g.pid+1)}</div>`).join('')}</div><div class="gticks">${[...new Set(ticks)].map(x=>`<span style="left:${x/T*100}%">${x}</span>`).join('')}</div><div class="small" style="margin-top:2px">average waiting time <b>${fmt(R.avg('wt'))} ms</b></div>`}
+const LV=[
+ {k:'fcfs',t:'FCFS',full:'First-Come, First-Served',type:'non-preemptive',algo:'fcfs',P:DA,src:'Textbook 5.3.1 — three processes arrive at time 0 in the order P1, P2, P3.',
+  rule:'The process that asks for the CPU first gets it first — like the queue at the canteen counter. Once it starts, it keeps the CPU until it finishes.',
+  dis:()=>`<h2>The catch: the convoy effect</h2><p>P2 and P3 needed only <b>3 ms</b> each, but they waited <b>24</b> and <b>27 ms</b> behind the long P1. One slow process held up everyone — like a truck on a one-lane road with bikes stuck behind it.</p>${miniG('fcfs',DA)}<p class="small" style="margin:8px 0 0">FCFS also can’t stop a running process (non-preemptive), so a long job hogs the CPU.</p>`,
+  br:()=>`<h2>Next idea: let the shortest job go first</h2><p>Same three processes. If the scheduler had picked the <b>shortest</b> burst first:</p>${miniG('sjf',DA)}<p class="small" style="margin:8px 0 0"><b>17 ms → 3 ms</b> average waiting time. That rule is called <b>SJF</b>.</p>`},
+ {k:'sjf',t:'SJF',full:'Shortest-Job-First',type:'non-preemptive',algo:'sjf',P:DB,src:'Textbook 5.3.2 — four processes, all at time 0.',
+  rule:'When the CPU is free, pick the process with the <b>smallest CPU burst</b>. Ties go to whoever arrived first. Once started, it runs to the end.',
+  dis:()=>`<h2>The catch: SJF can’t react, and can’t see the future</h2><p><b>1. It is non-preemptive.</b> Look at these processes (they arrive at different times). P2 arrives at t = 1 needing only 4 ms — but P1 already started, so P2 waits until t = 8.</p>${miniG('sjf',DC)}<p class="small" style="margin:8px 0 0"><b>2.</b> The OS doesn’t actually know burst times in advance — it has to <i>predict</i> them from past bursts. <b>3.</b> Long jobs can wait forever if short ones keep arriving.</p>`,
+  br:()=>`<h2>Next idea: interrupt when someone shorter arrives</h2><p>Same processes, but now when a new process has a shorter <b>remaining</b> time than the running one, the running one is kicked out (preempted):</p>${miniG('srtf',DC)}<p class="small" style="margin:8px 0 0"><b>7.75 ms → 6.5 ms</b>. This is <b>preemptive SJF</b>, also called <b>SRTF</b>.</p>`},
+ {k:'srtf',t:'SRTF',full:'Shortest-Remaining-Time-First (preemptive SJF)',type:'preemptive',algo:'srtf',P:DC,src:'Textbook 5.3.2 — four processes arriving at 0, 1, 2 and 3 ms.',
+  rule:'Every time a process <b>arrives</b> or the CPU frees up, compare <b>remaining</b> times. The smallest runs — even if that means kicking out the one running now.',
+  dis:R=>`<h2>The catch: more switching, and only length matters</h2><p>This schedule needed <b>${R.cs} context switches</b> — each one is pure overhead. P3, the longest job, waited the most; with a steady stream of short jobs it might <b>starve</b>. It still needs burst-time predictions.</p><p style="margin:0">And it treats every process as equally important. Your <b>video call</b> and a <b>background update</b> are judged only by length.</p>`,
+  br:()=>`<h2>Next idea: give each process a priority</h2><p>Some work simply matters more. Give every process a <b>priority number</b> and always run the most important one. (Your textbook: smaller number = higher priority.)</p><table class="t" style="max-width:360px">${DP.map((p,i)=>`<tr><td><span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span></td><td class="n">burst ${p.bt}</td><td class="n">priority ${p.pr}</td></tr>`).join('')}</table>`},
+ {k:'pnp',t:'Priority',full:'Priority scheduling',type:'non-preemptive',algo:'pnp',P:DP,pr:1,src:'Textbook 5.3.4 — five processes at time 0, low number = high priority.',
+  rule:'Pick the ready process with the <b>highest priority</b> (the <b>smallest number</b>). Equal priorities are served FCFS. SJF is actually a special case: priority = burst length.',
+  dis:()=>`<h2>The catch: starvation</h2><p>P4 has the lowest priority (5), so it ran last and waited <b>18 ms</b>. In a busy system where important processes keep arriving, a low-priority process may <b>never</b> run — this is called <b>indefinite blocking</b>.</p><div class="aging" id="aging"></div><p class="small" style="margin:8px 0 0"><b>Fix: aging.</b> The longer a process waits, the more its priority is raised, until even the lowest one gets the CPU.</p>`,
+  br:()=>`<h2>Next idea: forget ranking — take turns</h2><p>Give every process a small, fixed <b>time quantum</b> (say 4 ms). Run one for at most 4 ms, then send it to the back of the queue. Nobody starves; everyone answers quickly.</p><p class="small">The FCFS processes (24, 3, 3) with turns of 4 ms:</p>${miniG('rr',DA,4)}<p class="small" style="margin:8px 0 0"><b>17 ms (FCFS) → about 5.67 ms</b>. This is <b>Round Robin</b>.</p>`},
+ {k:'rr',t:'Round Robin',full:'Round Robin',type:'preemptive',algo:'rr',q:4,P:DA,src:'Textbook 5.3.3 — the FCFS processes again, time quantum q = 4 ms.',
+  rule:'Every process gets the CPU for at most <b>one quantum (4 ms)</b>. If it isn’t done, a timer interrupt sends it to the <b>back of the queue</b>. The front of the queue always goes next.',
+  dis:()=>`<h2>The catch: choosing the quantum</h2><p>Drag the quantum and watch what happens to the same three processes.</p><label class="lab" style="width:100%">quantum q = <b id="qv">4</b> ms <input type="range" id="qr" min="1" max="30" value="4" style="flex:1"></label><div id="qg"></div><p class="small" style="margin:8px 0 0">Too small → the CPU spends its time on <b>context switches</b>. Too big → it turns into <b>FCFS</b>. Rule of thumb: about 80% of CPU bursts should be shorter than q.</p>`,
+  br:()=>`<h2>So… which one does a real computer use?</h2><p>None of these exactly. Every method here picks by arrival, length, priority or turns. <b>Linux asks a different question: who is owed CPU time?</b> That idea is CFS, and today EEVDF. That is the next stop. (Want to compare the textbook ones on your own numbers first? The playground has that.)</p>`}
+];
+MOD.cpu=(v)=>{
+  let done=new Set(store.get('schedDone',[]));const save=()=>store.set('schedDone',[...done]);
+  function hub(){
+    v.innerHTML=`<h1>One CPU. A queue full of ready processes.</h1>
+     <p class="lede">The <b>CPU scheduler</b> (short-term scheduler) chooses which ready process runs next; the <b>dispatcher</b> hands it the CPU. There are several ways to choose. You’ll play the scheduler for each one, using the examples from your textbook — and see why each new method was invented.</p>
+     <div class="grid g2"><div class="lvlist">${LV.map((l,i)=>`<button class="lv" data-l="${i}" style="--c:${pcol(i+1)}"><span class="lvn">${i+1}</span><span class="lvt"><b>${l.t}</b><span class="small">${l.full}</span></span><span class="chip">${l.type}</span><span class="lvs">${done.has(l.k)?'✓ done':'start →'}</span></button>`).join('')}
+      <button class="lv" data-l="play" style="--c:var(--card)"><span class="lvn">★</span><span class="lvt"><b>Playground</b><span class="small">your own numbers, all algorithms compared</span></span><span class="lvs">open →</span></button></div>
+      <div class="grid" style="align-content:start"><div class="card yellow"><h3>Words you’ll need</h3><table class="t small"><tr><td><b>AT</b></td><td>arrival time — when it joins the ready queue</td></tr><tr><td><b>BT</b></td><td>burst time — CPU time it needs</td></tr><tr><td><b>CT</b></td><td>completion time — when it finishes</td></tr><tr><td><b>TAT</b></td><td>turnaround = CT − AT</td></tr><tr><td><b>WT</b></td><td>waiting = TAT − BT</td></tr><tr><td><b>RT</b></td><td>response = first run − AT</td></tr></table></div>
+      <div class="card"><h3>Preemptive vs non-preemptive</h3><p class="small" style="margin:0"><b>Non-preemptive:</b> once a process gets the CPU it keeps it until it finishes or waits for I/O.<br><b>Preemptive:</b> the OS can take the CPU away (a shorter job arrives, a quantum ends).</p></div></div></div>`;
+    v.addEventListener('click',function h(e){const b=e.target.closest('.lv');if(!b)return;v.removeEventListener('click',h);stopAll();b.dataset.l==='play'?play():level(+b.dataset.l)});
+  }
+  function play(){v.innerHTML=`<div class="row" style="margin-top:14px"><button class="btn" id="bk">← All methods</button></div><div id="pg"></div>`;$('#bk',v).onclick=()=>{stopAll();hub()};cpuPlayground($('#pg',v))}
+  function level(li){
+    const L=LV[li],P=L.P.map(x=>({...x})),q=L.q||4;let R=schedule(L.algo,P,q),T=R.tl.length,t=0,mode='you',run=0,mist=0;
+    const pre=L.type==='preemptive';
+    const dec=new Set();for(let i=0;i<T;i++){const p=R.tl[i].pid;if(p===null)continue;if(i===0||p!==R.tl[i-1].pid||(pre&&L.algo!=='rr'&&P.some(x=>x.at===i&&i>0)))dec.add(i)}
+    const rem=(i,tt)=>P[i].bt-R.tl.slice(0,tt).filter(x=>x.pid===i).length;
+    v.innerHTML=`<div class="row" style="margin-top:14px;gap:6px"><button class="btn" id="bk">← All methods</button>${LV.map((l,i)=>`<button class="chip lvchip ${i===li?'on':''}" data-j="${i}">${i+1} ${l.t}${done.has(l.k)?' ✓':''}</button>`).join('')}</div>
+     <h1>Level ${li+1} · ${L.t} <span class="muted" style="font-weight:500">— ${L.full}</span></h1>
+     <div class="card yellow rulecard"><span class="chip" style="background:var(--paper)">${L.type}</span><div><b>The rule.</b> ${L.rule}</div></div>
+     <div class="grid g2" style="margin-top:14px"><div class="card w">
+       <div class="cardhead">${seg('md',[['you','You are the scheduler'],['watch','Just watch']],'you')}<span class="sp" style="font:700 22px var(--mono)">t = <span id="clk">0</span> ms</span><button class="btn" id="rs">${ic('reset')} Restart</button></div>
+       <div class="prompt" id="prompt"></div>
+       <div class="small muted" style="margin:0 0 4px">Gantt chart</div><div class="gantt" id="gantt"></div><div class="gticks" id="gt"></div>
+       <div class="lanes" style="margin-top:10px"><div class="lane" id="lnA"><div class="ll">Not arrived yet</div><div class="lb" id="na"></div></div>
+        <div class="lane"><div class="ll">Ready queue${L.algo==='fcfs'||L.algo==='rr'?' <small>front → back</small>':''}</div><div class="lb" id="rq"></div></div>
+        <div class="lane cpu"><div class="ll">CPU</div><div class="lb" id="cpu"></div></div>
+        <div class="lane"><div class="ll">Finished</div><div class="lb" id="fin"></div></div></div>
+</div>
+      <div class="grid" style="align-content:start"><div class="card"><h3>The question</h3><p class="small muted" style="margin:0 0 8px">${L.src}</p><table class="t" id="qt"></table></div>
+       <div class="card w"><h3>Results</h3><div class="scroll"><table class="t" id="rt"></table></div><div class="grid g2e" style="margin-top:10px"><div class="stat card pink"><span class="k">Avg waiting</span><span class="v" id="aw">…</span></div><div class="stat card blue"><span class="k">Avg turnaround</span><span class="v" id="at">…</span></div></div></div></div></div>
+     <div id="after"></div>`;
+    const B=s=>$(s,v);
+    B('#qt').innerHTML=`<tr><th>Process</th><th class="n">Arrival</th><th class="n">Burst</th>${L.pr?'<th class="n">Priority</th>':''}</tr>`+P.map((p,i)=>`<tr><td><span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span></td><td class="n">${p.at}</td><td class="n">${p.bt}</td>${L.pr?`<td class="n">${p.pr}</td>`:''}</tr>`).join('')+(L.q?`<tr><td colspan="3" class="small">time quantum q = ${q} ms</td></tr>`:'');
+    if(!P.some(p=>p.at>0))B('#lnA').style.display='none';
+    const card=(i,tt,click)=>`<button class="pcard ${click?'ask':''}" data-p="${i}" style="--c:${pcol(i+1)}" ${click?'':'tabindex="-1"'}><b>P${i+1}</b><span>AT ${P[i].at}</span><span>${rem(i,tt)<P[i].bt?`left ${rem(i,tt)}`:`BT ${P[i].bt}`}</span>${L.pr?`<span>pri ${P[i].pr}</span>`:''}</button>`;
+    function render(cands){const s=segs(R.tl,t),ticks=new Set([0]);s.forEach(g=>ticks.add(g.e));
+      B('#gantt').innerHTML=s.map(g=>`<div class="gseg ${g.pid===null?'idle':''}" style="width:${(g.e-g.s)/T*100}%;--c:${g.pid===null?'':pcol(g.pid+1)}">${g.pid===null?'idle':'P'+(g.pid+1)}</div>`).join('');
+      B('#gt').innerHTML=[...ticks].map(x=>`<span style="left:${x/T*100}%">${x}</span>`).join('');B('#clk').textContent=t;
+      const fin=P.map((p,i)=>i).filter(i=>rem(i,t)===0);let runner=null,ready;
+      if(cands)ready=cands;
+      else{if(t>0){const r0=R.tl[t-1].pid;if(r0!==null&&rem(r0,t)>0)runner=r0}
+        const alive=P.map((p,i)=>i).filter(i=>P[i].at<=t&&rem(i,t)>0&&i!==runner);
+        if((L.algo==='fcfs'||L.algo==='rr')&&t>0){const base=R.tl[t-1].ready.filter(i=>alive.includes(i));ready=base.concat(alive.filter(i=>!base.includes(i)))}else ready=alive}
+      flip(v,()=>{B('#na').innerHTML=P.map((p,i)=>i).filter(i=>P[i].at>t).map(i=>`<span data-k="c${i}">${card(i,t)}</span>`).join('')||'<span class="muted small">—</span>';
+       B('#rq').innerHTML=ready.map(i=>`<span data-k="c${i}">${card(i,t,!!cands)}</span>`).join('')||'<span class="muted small">empty</span>';
+       B('#cpu').innerHTML=runner!==null?`<span data-k="c${runner}">${card(runner,t)}</span>`:`<span class="muted small">${cands?'the scheduler is deciding…':'free'}</span>`;
+       B('#fin').innerHTML=fin.map(i=>`<span data-k="c${i}">${card(i,t)}</span>`).join('')||'<span class="muted small">—</span>'});
+      B('#rt').innerHTML=`<tr><th>P</th><th class="n">AT</th><th class="n">BT</th><th class="n">CT</th><th class="n">TAT</th><th class="n">WT</th></tr>`+P.map((p,i)=>{const f=R.res[i].ct<=t;return `<tr><td><span class="pid" style="--c:${pcol(i+1)}">P${i+1}</span></td><td class="n">${p.at}</td><td class="n">${p.bt}</td><td class="n">${f?R.res[i].ct:'·'}</td><td class="n">${f?R.res[i].tat:'·'}</td><td class="n">${f?R.res[i].wt:'·'}</td></tr>`}).join('');
+      const all=t>=T;B('#aw').textContent=all?fmt(R.avg('wt'))+' ms':'…';B('#at').textContent=all?fmt(R.avg('tat'))+' ms':'…'}
+    const say=(h,cls='')=>{const p=B('#prompt');p.className='prompt '+cls;p.innerHTML=h};
+    function question(tt,cands){const cur=tt>0?R.tl[tt-1].pid:null,curAlive=cur!==null&&rem(cur,tt)>0,arr=P.map((p,i)=>i).filter(i=>P[i].at===tt&&tt>0);
+      if(L.algo==='fcfs')return `CPU is free at t = ${tt}. <b>FCFS:</b> who is at the front of the ready queue?`;
+      if(L.algo==='sjf')return `CPU is free at t = ${tt}. <b>SJF:</b> which ready process has the shortest burst?`;
+      if(L.algo==='pnp')return `CPU is free at t = ${tt}. <b>Priority:</b> who has the highest priority (smallest number)?`;
+      if(L.algo==='srtf')return arr.length&&curAlive?`P${arr[0]+1} just arrived at t = ${tt} while P${cur+1} is running! <b>SRTF:</b> compare remaining times — who should have the CPU now?`:`CPU is free at t = ${tt}. <b>SRTF:</b> who has the shortest remaining time?`;
+      return tt===0?`<b>Round Robin, q = ${q}.</b> Who is at the front of the queue?`:curAlive?`P${cur+1} used up its ${q} ms quantum → it goes to the <b>back</b> of the queue. Who is at the front now?`:`P${cur+1} finished. Who is at the front of the queue now?`}
+    function why(c,tt){if(L.algo==='fcfs')return `P${c+1} was first in line.`;if(L.algo==='sjf')return `P${c+1} has the shortest burst (${P[c].bt} ms).`;if(L.algo==='pnp')return `P${c+1} has the highest priority (${P[c].pr}).`;if(L.algo==='srtf')return `P${c+1} has the least time left (${rem(c,tt)} ms).`;return `P${c+1} was at the front of the queue.`}
+    function hint(i,c,tt){if(L.algo==='fcfs')return `FCFS doesn’t look at burst times at all — only at the order of the queue. P${c+1} is at the front.`;
+      if(L.algo==='sjf')return P[i].bt===P[c].bt?`Same burst — tie goes to whoever came first.`:`P${i+1} needs ${P[i].bt} ms, but P${c+1} needs only ${P[c].bt} ms. Smallest burst wins.`;
+      if(L.algo==='pnp')return `P${i+1} has priority ${P[i].pr}, P${c+1} has ${P[c].pr}. Smaller number = more important.`;
+      if(L.algo==='srtf')return `Compare what’s <b>left</b>: P${i+1} has ${rem(i,tt)} ms left, P${c+1} has ${rem(c,tt)} ms.`;
+      return `Round Robin never skips the line — P${c+1} is at the front. P${i+1} waits its turn.`}
+    async function ask(tt,my){const c=R.tl[tt].pid;let cands=[c,...R.tl[tt].ready];if(!(L.algo==='fcfs'||L.algo==='rr'))cands=[...new Set(cands)].sort((a,b)=>a-b);
+      render(cands);say(question(tt,cands),'ask');
+      if(mode==='watch'){await sleep(1100/speed.v);if(my!==run)return false;const el=B(`#rq [data-p="${c}"]`);el&&el.classList.add('right');say(`✓ ${why(c,tt)}`,'ok');await sleep(900/speed.v);return my===run}
+      return new Promise(res=>{const h=e=>{const b=e.target.closest('#rq .pcard');if(!b)return;if(my!==run){B('#rq').removeEventListener('click',h);return res(false)}const i=+b.dataset.p;
+        if(i===c){B('#rq').removeEventListener('click',h);b.classList.add('right');say(`✓ Right! ${why(c,tt)}`,'ok');setTimeout(()=>res(my===run),700/speed.v)}
+        else{mist++;b.classList.remove('wrong');void b.offsetWidth;b.classList.add('wrong');say(`Not quite. ${hint(i,c,tt)} Try again.`,'bad')}};B('#rq').addEventListener('click',h)})}
+    async function go2(){const my=++run;t=0;mist=0;B('#after').innerHTML='';render();
+      while(t<T){if(my!==run)return;
+        if(R.tl[t].pid===null){say(`Nobody is ready yet — the CPU sits idle.`);t++;render();await sleep(400/speed.v);continue}
+        if(dec.has(t)){const ok=await ask(t,my);if(!ok)return}
+        const stopAt=[...dec].filter(x=>x>t).sort((a,b)=>a-b)[0]??T;const p=R.tl[t].pid;
+        while(t<stopAt&&my===run&&R.tl[t].pid===p){t++;render();say(`P${p+1} is running… (t = ${t})`);await sleep(Math.max(70,(T>24?170:260))/speed.v)}}
+      if(my!==run)return;finish()}
+    function finish(){done.add(L.k);save();say(`All done! Average waiting time <b>${fmt(R.avg('wt'))} ms</b>${mode==='you'?` · you made ${mist} mistake${mist===1?'':'s'}`:''}.`,'ok');
+      const nx=LV[li+1];B('#after').innerHTML=`<div class="grid g2e" style="margin-top:14px"><div class="card pink dis">${L.dis(R)}</div><div class="card mint">${L.br()}<div class="row" style="margin-top:12px">${nx?`<button class="btn dark" id="nxl">Level ${li+2}: ${nx.t} →</button>`:`<button class="btn dark" id="nxl">Next stop: CFS vs EEVDF →</button> <button class="btn" id="pgl">Open the playground</button>`}</div></div></div>`;
+      if(L.k==='pnp')aging();if(L.k==='rr'){const upd=()=>{const qq=+B('#qr').value;B('#qv').textContent=qq;const r=schedule('rr',DA,qq);B('#qg').innerHTML=miniG('rr',DA,qq)+`<div class="small">context switches: <b>${r.cs}</b></div>`};B('#qr').oninput=upd;upd()}
+      B('#nxl').onclick=()=>{stopAll();nx?level(li+1):go('cfs')};if(B('#pgl'))B('#pgl').onclick=()=>{stopAll();play()};B('#after').scrollIntoView({behavior:'smooth',block:'start'})}
+    function aging(){const el=B('#aging');let w=0;const draw=()=>{const pr=Math.max(0,5-Math.floor(w/3));el.innerHTML=`<div class="row"><span class="pid" style="--c:${pcol(4)}">P4</span><span class="small">waited ${w} ms →</span><span class="vec"><span style="width:auto;padding:0 10px;background:${pr<=1?'var(--mint)':'var(--paper)'}">priority ${pr}</span></span>${pr===0?'<b class="small">now it will surely run!</b>':''}</div>`};draw();every(()=>{if(w<15){w++;draw()}},300)}
+    onSeg(v,'md',m=>{mode=m;go2()});B('#rs').onclick=()=>go2();B('#bk').onclick=()=>{run++;stopAll();hub()};
+    v.querySelectorAll('.lvchip').forEach(b=>b.onclick=()=>{run++;stopAll();level(+b.dataset.j)});
+    cleanups.push(()=>{run++});go2();
+  }
+  hub();
+};
+
+/* ================= STOP 3: LINUX TODAY — CFS vs EEVDF ================= */
+const tn=s=>String(s).replace(/[{}\\^_$&%#~]/g,'');
+MOD.cfs=(v)=>{
+  const S={T:cfLoad(CF_PRE[0]),pre:0,mode:'both',c:0,R:{},play:false};
+  const f=x=>x==null?'–':String(Math.round(x*100)/100);
+  const L=()=>Math.max(...(S.mode==='both'?['cfs','eevdf']:[S.mode]).map(k=>S.R[k].len),1);
+  const kinds=()=>S.mode==='both'?['cfs','eevdf']:[S.mode];
+  const run=()=>{S.R={cfs:cfSim(S.T,'cfs'),eevdf:cfSim(S.T,'eevdf')};S.c=0};
+  const nums=pi=>{const T=cfLoad(CF_PRE[pi]),a=cfSim(T,'cfs'),b=cfSim(T,'eevdf');return{T,a,b,A:cfMetrics(a),B:cfMetrics(b)}};
+  const N0=nums(0),N1=nums(1);
+  const pct=x=>Math.round(x*100)+'%';
+
+  const steps=[
+   {t:'Why not Round Robin?',go(){setPre(1);setMode('both')},say:`Round Robin gives every process the same turn. Real computers need <b>fair, not equal</b>: a video call, a compiler and a backup are not worth the same. Linux gives each process a <b>weight</b> from its <i>nice</i> value (smaller nice = bigger weight) and aims to split the CPU in that ratio.`
+    +`<div class="fcard">${tex(String.raw`w_i=\frac{1024}{1.25^{\,n_i}}\qquad \text{share}_i=\frac{w_i}{\sum_j w_j}`,1)}</div><div class="small">Here A has nice 0 and B has nice 5, so <b>w<sub>A</sub> = ${N1.a.w[0]}</b> and <b>w<sub>B</sub> = ${N1.a.w[1]}</b>: A should get ${pct(N1.a.w[0]/(N1.a.w[0]+N1.a.w[1]))}, B ${pct(N1.a.w[1]/(N1.a.w[0]+N1.a.w[1]))}. Press <b>Play</b> and check that both schedulers deliver it.</div>`},
+   {t:'CFS: lowest vruntime goes next',go(){setPre(1);setMode('cfs')},say:`CFS (Completely Fair Scheduler) keeps a <b>virtual runtime</b> <i>v</i> for every task: how much CPU it has had, <b>scaled by its weight</b>. Heavy tasks’ clocks tick slowly, so they stay at the front longer. The rule is one line: run the task with the smallest <i>v</i>.`
+    +`<div class="fcard">${tex(String.raw`v_i \leftarrow v_i+\Delta t\cdot\frac{1024}{w_i}\qquad \text{run }\arg\min_i\, v_i`,1)}</div><div class="small">Watch the table: A’s <i>v</i> grows slowly (weight 1024), B’s grows 3× faster (weight ${N1.a.w[1]}). Whoever is behind catches up.</div>`},
+   {t:'EEVDF: eligible, then earliest deadline',go(){setPre(1);setMode('eevdf')},say:`EEVDF (Earliest Eligible Virtual Deadline First, Linux 6.6+) keeps the same fairness bookkeeping but picks differently. A task is <b>eligible</b> only if it has not already had more than its fair share (its <b>lag</b> ℓ ≥ 0). Among the eligible ones, the task with the <b>earliest virtual deadline</b> runs. A <b>short slice</b> means an early deadline, so latency-sensitive tasks are served sooner.`
+    +`<div class="fcard">${tex(String.raw`V=\frac{\sum_j w_j v_j}{\sum_j w_j}\qquad \ell_i=V-v_i\qquad d_i=v_i+s_i\cdot\frac{1024}{w_i}`,1)}${tex(String.raw`\text{eligible: } \ell_i \ge 0 \qquad \text{run } \arg\min_{\ell_i\ge 0}\, d_i`,1)}</div>`},
+   {t:'Side by side',go(){setPre(0);setMode('both')},say:`Same workload on both: two batch jobs (slice 4 ms) and a video call (slice 1 ms) all start together. Press <b>Play</b> or drag the slider, and compare the two Gantt charts. Both keep the CPU split fair; they differ in <i>how</i> they interleave.`
+    +`<div class="small" style="margin-top:6px">When it finishes: Video first runs at <b>${N0.a.st[2].rt} ms</b> under CFS and <b>${N0.b.st[2].rt} ms</b> under EEVDF; context switches <b>${N0.A.cs}</b> vs <b>${N0.B.cs}</b>; Video’s longest wait <b>${N0.a.st[2].mw}</b> vs <b>${N0.b.st[2].mw} ms</b>. There is no free lunch: read the scoreboard for what each one trades.</div>`},
+   {t:'Your turn',go(){setMode('both')},say:`Change any number in the table (arrival, burst, nice, slice) or load <b>Mixed arrivals</b>. Try: give Video a slice of 6 and see how its deadline moves. Try: nice −5 for one batch job and watch the ideal share change in both.`}
+  ];
+  const body=page(v,{title:'What your laptop actually runs: CFS and EEVDF',
+   lede:`Textbook schedulers pick by arrival, length or priority. Linux asks a different question: <b>who is owed CPU time?</b> Since 2007 it used <b>CFS</b>; since Linux 6.6 (2023) it uses <b>EEVDF</b>. Same goal of a fair share, a different way to choose. Everything below is one CPU core, simulated 1 ms at a time.`,steps,body:''});
+  body.innerHTML=`
+   <div class="card w cfctl"><div class="row" style="gap:10px">
+     ${seg('mode',[['cfs','CFS'],['eevdf','EEVDF'],['both','Compare']],S.mode)}
+     ${seg('pre',CF_PRE.map((p,i)=>[String(i),p.t]),String(S.pre))}
+    </div><div class="row" style="gap:8px;align-items:center;margin-top:10px">
+     <button class="btn dark" id="cp">${ic('play')} Play</button><button class="btn" id="cs">${ic('step')} Step</button><button class="btn" id="cr">${ic('reset')} Reset</button>
+     <input type="range" id="csc" min="0" max="60" value="0" style="flex:1;min-width:140px;accent-color:#191816" aria-label="Time">
+     <span style="font:700 20px var(--mono)">t = <span id="ct">0</span> ms</span></div></div>
+   <div class="grid g2" style="margin-top:14px;align-items:start"><div class="card w"><h3 style="margin-top:0">Tasks <span class="small muted" style="font-weight:500">edit any number</span></h3><div style="overflow-x:auto"><table class="t cft" id="ctasks"></table></div><div class="row" style="margin-top:8px"><button class="btn" id="cadd">+ Add task</button></div></div>
+    <div class="card yellow"><h3 style="margin-top:0">The formulas, all in one place</h3><div class="fcard fs">
+     <div class="flab">weight</div>${tex(String.raw`w_i=\frac{1024}{1.25^{\,n_i}}`,1)}
+     <div class="flab">virtual runtime</div>${tex(String.raw`v_i \leftarrow v_i+\Delta t\cdot\frac{1024}{w_i}`,1)}
+     <div class="flab">CFS: slice, then pick</div>${tex(String.raw`\text{slice}_i=\max\left(1,\;6\cdot\frac{w_i}{\sum_j w_j}\right)\qquad \arg\min_i\, v_i`,1)}
+     <div class="flab">EEVDF: lag, deadline, pick</div>${tex(String.raw`V=\frac{\sum_j w_j v_j}{\sum_j w_j}\qquad \ell_i=V-v_i`,1)}${tex(String.raw`d_i=v_i+s_i\cdot\frac{1024}{w_i}\qquad \arg\min_{\ell_i\ge 0}\, d_i`,1)}
+    </div></div></div>
+   <div id="cout" style="margin-top:14px"></div>
+   <div class="card" style="margin-top:14px"><b>Assumptions.</b> <span class="small">One core, 1 ms ticks, no I/O sleeping, no cgroups, no multicore balancing. A waking task starts at <i>v</i> = min_vruntime − 3 ms (CFS) or at the current average <i>V</i> (EEVDF), and preempts the running task if its <i>v</i> is lower by more than 1 ms (CFS) or its deadline is earlier (EEVDF). Weights use the 1.25<sup>n</sup> rule rather than the kernel’s lookup table. When two tasks are tied, CFS takes the one listed first. Fair-share bars are measured until the first task finishes, while everyone is still competing.</span></div>`;
+
+  function editor(){
+    $('#ctasks',v).innerHTML=`<tr><th>Name</th><th>Arrival</th><th>Burst</th><th>${tex('n_i')} nice</th><th>${tex('s_i')} slice</th><th></th></tr>`+
+     S.T.map((t,i)=>`<tr><td><span class="dotc" style="background:${pcol(i+1)}"></span><input class="nm" data-i="${i}" data-k="n" value="${esc(t.n)}" maxlength="10"></td>`+['a','b','ni','s'].map(k=>`<td><input type="number" data-i="${i}" data-k="${k}" value="${t[k]}"></td>`).join('')+`<td><button class="x" data-del="${i}" aria-label="Remove task">×</button></td></tr>`).join('');
+  }
+  function syncCtl(){
+    $$('[data-seg="mode"] button',v).forEach(b=>b.classList.toggle('on',b.dataset.v===S.mode));
+    $$('[data-seg="pre"] button',v).forEach(b=>b.classList.toggle('on',b.dataset.v===String(S.pre)));
+    $('#cp',v).innerHTML=(S.play?ic('pause')+' Pause':ic('play')+' Play');
+  }
+  function pause(){S.play=false;syncCtl()}
+  function setMode(m){pause();S.mode=m;S.c=0;syncCtl();draw()}
+  function setPre(i){pause();S.pre=i;S.T=cfLoad(CF_PRE[i]);run();editor();syncCtl();draw()}
+  function loop(){if(!S.play)return;if(S.c<L()){S.c++;draw();later(loop,Math.round(520/speed.v))}else pause()}
+
+  function gantt(r){
+    const Lm=L(),step=Math.max(1,Math.ceil(Lm/20));let tk='';
+    for(let k=0;k<=Lm;k+=step)tk+=`<span style="left:${k/Lm*100}%">${k}</span>`;
+    const sg=segs2(r.tl).filter(s=>s.i>=0).map(s=>`<div class="cfs" style="left:${s.s/Lm*100}%;width:${(s.e-s.s)/Lm*100}%;--c:${pcol(s.i+1)}">${(s.e-s.s)/Lm>.075?esc(S.T[s.i].n.slice(0,8)):''}</div>`).join('');
+    const x=Math.min(S.c,r.len)/Lm*100;
+    return `<div class="cfg">${sg}<div class="cfv" style="left:${x}%"></div><div class="cfn" style="left:${x}%"></div></div><div class="cfk">${tk}</div>`;
+  }
+  function segs2(tl){const o=[];tl.forEach((x,k)=>{const l=o[o.length-1];if(l&&l.i==x)l.e=k+1;else o.push({i:x,s:k,e:k+1})});return o}
+  function draw(){
+    const ks=kinds(),Lm=L();let h=`<div class="cfleg">${S.T.map((t,i)=>`<span class="qp" style="--c:${pcol(i+1)}">${esc(t.n)}</span>`).join('')}</div>`;
+    ks.forEach(k=>{
+      const r=S.R[k],fin=S.c>=r.len,s0=r.sn[Math.min(S.c,r.len-1)],s=fin?{...s0,run:-1,rows:s0.rows.map(x=>({...x,st:x.st==='running'?'done':x.st}))}:s0,e=k==='eevdf';
+      let why;
+      if(S.c>=r.len)why='<span class="muted">finished</span>';
+      else if(s.run<0)why='<span class="muted">CPU idle</span>';
+      else{const nm=tn(S.T[s.run].n),row=s.rows[s.run];
+        why=e?`${tex(String.raw`V=${f(s.V)}\quad \ell_{\text{${nm}}}=${f(row.lag)}\ge 0 \;\Rightarrow\; \text{eligible};\quad \min\, d=d_{\text{${nm}}}=${f(row.d)}`)} <span class="small muted">runs: earliest deadline among the eligible</span>`
+            :`${tex(String.raw`\min_i v_i=v_{\text{${nm}}}=${f(row.v)}`)} <span class="small muted">runs: smallest vruntime</span>`}
+      const live=s.rows.map((x,i)=>({x,i})).filter(o=>o.x.st==='ready');
+      const q=e?live.filter(o=>o.x.lag>=-1e-9).sort((a,b)=>a.x.d-b.x.d).concat(live.filter(o=>o.x.lag<-1e-9)):live.slice().sort((a,b)=>a.x.v-b.x.v);
+      const qh=q.length?q.map((o,j)=>`<span class="qp ${e&&o.x.lag<-1e-9?'off':''}" style="--c:${pcol(o.i+1)}" title="${e?'deadline '+f(o.x.d):'vruntime '+f(o.x.v)}">${esc(S.T[o.i].n)}<small>${e?'d='+f(o.x.d):'v='+f(o.x.v)}</small></span>`).join(''):'<span class="muted small">empty</span>';
+      h+=`<div class="card w cfp"><div class="cardhead"><h3 style="margin:0">${e?'EEVDF':'CFS'}</h3><span class="chip">t = ${Math.min(S.c,r.len)} ms</span><span class="sp small muted">${e?'eligible first, earliest deadline wins':'smallest vruntime wins'}</span></div>
+       ${gantt(r)}<div class="cfwhy">${why}</div>
+       <div class="cfq"><span class="small muted">${e?'queue (eligible by deadline, then not-yet-eligible)':'runqueue (leftmost = next)'}</span><div class="qrow">${s.run>=0&&S.c<r.len?`<span class="qp cur" style="--c:${pcol(s.run+1)}">${esc(S.T[s.run].n)}<small>on CPU</small></span><span class="muted">│</span>`:''}${qh}</div></div>
+       <div style="overflow-x:auto"><table class="t"><tr><th>Task</th><th>${tex('n_i')}</th><th>${tex('w_i')}</th><th>${tex('v_i')}</th>${e?`<th>${tex('\\ell_i')}</th><th>${tex('d_i')}</th><th>eligible</th>`:''}<th>state</th></tr>`+
+       S.T.map((t,i)=>{const x=s.rows[i];return `<tr class="${x.st==='running'?'hl':''}"><td><span class="dotc" style="background:${pcol(i+1)}"></span>${esc(t.n)}</td><td>${t.ni}</td><td>${r.w[i]}</td><td>${f(x.v)}</td>${e?`<td>${x.lag==null?'–':f(x.lag)}</td><td>${x.lag==null?'–':f(x.d)}</td><td>${x.lag==null?'–':x.lag>=-1e-9?'yes':'no'}</td>`:''}<td>${x.st}</td></tr>`}).join('')+`</table></div></div>`;
+    });
+    if(S.c>=Lm)h+=results(ks);
+    else h+=`<div class="small muted" style="margin-top:10px">The scoreboard appears when the run finishes. Drag the slider to the end to skip ahead.</div>`;
+    $('#cout',v).innerHTML=h;
+    const sc=$('#csc',v);sc.max=Lm;sc.value=S.c;$('#ct',v).textContent=Math.min(S.c,Lm);
+  }
+  function results(ks){
+    let h=`<div class="card w" style="margin-top:14px"><h3 style="margin-top:0">Results</h3><div style="overflow-x:auto"><table class="t"><tr><th>Scheduler</th><th>Task</th><th>waiting</th><th>first run</th><th>turnaround</th><th>longest wait</th><th>CPU share: actual vs ideal</th></tr>`;
+    ks.forEach(k=>S.R[k].st.forEach((x,i)=>{h+=`<tr><td>${k==='cfs'?'CFS':'EEVDF'}</td><td><span class="dotc" style="background:${pcol(i+1)}"></span>${esc(S.T[i].n)}</td><td>${f(x.wt)}</td><td>${f(x.rt)}</td><td>${f(x.tat)}</td><td>${x.mw}</td><td><div class="shb"><span class="bar"><i style="width:${x.act*100}%;background:${pcol(i+1)}"></i><b style="left:${x.idl*100}%"></b></span>${Math.round(x.act*100)}% vs ${Math.round(x.idl*100)}%</div></td></tr>`}));
+    h+=`</table></div><div class="small muted">all times in ms · the black tick on each bar marks the ideal share</div>`;
+    if(ks.length===2){
+      const A=cfMetrics(S.R.cfs),B=cfMetrics(S.R.eevdf);
+      const rows=[['average first-run delay','rt','ms'],['average waiting','wt','ms'],['longest single wait','mw','ms'],['context switches','cs',''],['fairness error','fe',' pts']];
+      const win=[0,0];
+      h+=`<h3>Scoreboard <span class="small muted" style="font-weight:500">lower is better</span></h3><table class="t score"><tr><th></th><th>CFS</th><th>EEVDF</th></tr>`+rows.map(([n,k,u])=>{const a=A[k],b=B[k],eq=Math.abs(a-b)<0.005,ca=!eq&&a<b,cb=!eq&&b<a;if(ca)win[0]++;if(cb)win[1]++;
+        return `<tr><td>${n}</td><td class="${ca?'cfw':''}">${f(a)}${u}${ca?' ✓':''}</td><td class="${cb?'cfw':''}">${f(b)}${u}${cb?' ✓':''}</td></tr>`}).join('')+`</table>`;
+      const ca=rows.filter(([,k])=>A[k]+0.005<B[k]).map(r=>r[0]),cb=rows.filter(([,k])=>B[k]+0.005<A[k]).map(r=>r[0]);
+      const ss=S.T.map(t=>t.s),im=ss.indexOf(Math.min(...ss)),spot=ss.some(x=>x!==ss[0])?`<p style="margin:0 0 6px"><b>Spotlight: ${esc(S.T[im].n)}</b> (the shortest slice, ${ss[im]} ms) first runs at <b>${f(S.R.cfs.st[im].rt)} ms</b> under CFS and <b>${f(S.R.eevdf.st[im].rt)} ms</b> under EEVDF; its longest wait is <b>${S.R.cfs.st[im].mw}</b> vs <b>${S.R.eevdf.st[im].mw} ms</b>.</p>`:'';
+      h+=`<div class="card mint" style="margin-top:10px">${spot}<b>Reading it.</b> ${cb.length?`EEVDF is ahead on <b>${cb.join(', ')}</b>. `:''}${ca.length?`CFS is ahead on <b>${ca.join(', ')}</b>. `:''}${!cb.length&&!ca.length?'They tie on every metric for this workload. ':''}Both split the CPU close to the ideal weighted share, so the real difference is <i>when</i> each task gets its turns, not <i>how much</i> it gets. (Shares are measured over a short window, so coarse slices look a little lumpy; they even out over a longer run.)</div>`;
+    }
+    return h+'</div>';
+  }
+
+  /* events */
+  $('#cp',v).onclick=()=>{if(S.play){pause();return}if(S.c>=L())S.c=0;S.play=true;syncCtl();loop()};
+  $('#cs',v).onclick=()=>{pause();if(S.c<L()){S.c++;draw()}};
+  $('#cr',v).onclick=()=>{pause();S.c=0;draw()};
+  $('#csc',v).oninput=e=>{pause();S.c=+e.target.value;draw()};
+  onSeg(v,'mode',m=>setMode(m));
+  onSeg(v,'pre',i=>setPre(+i));
+  $('#ctasks',v).addEventListener('change',e=>{const d=e.target.dataset;if(d.k==null)return;let x=e.target.value;
+    if(d.k!=='n'){x=+x||0;if(d.k==='ni')x=Math.max(-20,Math.min(19,x));if(d.k==='b'||d.k==='s')x=Math.max(1,x);if(d.k==='a')x=Math.max(0,x);e.target.value=x}
+    else{x=tn(x)||'T'+(+d.i+1)}
+    S.T[d.i][d.k]=x;pause();run();draw();if(d.k==='n')editor()});
+  $('#ctasks',v).addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b||S.T.length<2)return;S.T.splice(+b.dataset.del,1);pause();run();editor();draw()});
+  $('#cadd',v).onclick=()=>{if(S.T.length>=6){toast('Six tasks is plenty for one screen');return}S.T.push({n:'T'+(S.T.length+1),a:0,b:12,ni:0,s:3});pause();run();editor();draw()};
+  run();editor();syncCtl();draw();
+};
+
+
+document.body.dataset.mode='scene';buildSide();
+if(location.hash&&location.hash.length>1){$('#scene').style.display='none';document.body.dataset.mode='app';$('#app').style.display='block';route()}
+
+</script></body></html>

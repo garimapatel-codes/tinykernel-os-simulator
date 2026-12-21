@@ -495,6 +495,9 @@ ul.k{margin:0;padding-left:18px}ul.k li{margin:3px 0}
 @keyframes glow{50%{box-shadow:0 0 0 10px rgba(247,218,106,.8),0 10px 0 rgba(0,0,0,.18)}}
 @media (max-width:820px){.appwin pre{white-space:pre-wrap;font-size:14px}.fl{padding:6vh 5vw 20vh 5vw;gap:1.6vh}.fl-t{font-size:26px}#cine .cap{bottom:3vh;font-size:15px}.km p{display:none}.km .mini{display:none}.ram{width:220px;height:80px}.door{height:auto;padding:12px;text-align:center}#depth{display:none}.kern{grid-template-columns:repeat(2,minmax(0,1fr))}.km{min-height:0}.hw{grid-template-columns:minmax(0,1fr)}.cpuchip{width:84px;height:84px;font-size:18px}.disk{width:110px;height:110px}.dicons{grid-template-columns:repeat(2,96px)}.wexp{left:4vw;width:92vw;top:30vh}.wexp .body{grid-template-columns:1fr}.wexp .sb{display:none}.wnote{left:8vw;width:84vw;top:40vh}.pkt{display:none}}
 
+#cine .cineskip{position:absolute;top:calc(4.5vh + 14px);right:18px;z-index:60;pointer-events:auto;cursor:pointer;background:rgba(25,24,22,.88);color:#FBF7EF;border:0;border-radius:999px;padding:9px 18px;font:700 14px var(--f);opacity:.9}
+#cine .cineskip:hover{opacity:1;background:#191816}
+
 /* ================= DESKTOP-WORLD SHELL ================= */
 #app{position:fixed!important;inset:0;padding:0!important;overflow:hidden}
 #wall2{position:absolute;inset:0;z-index:0}#wall2 svg{width:100%;height:100%;display:block}
@@ -1068,7 +1071,7 @@ show_on_screen(buffer);</pre></div>
 }
 let cineSkip=false,cineOn=false;
 async function runCine(){
-  const C=$('#cine');C.innerHTML=cineHTML();C.style.display='block';C.className='';cineSkip=false;cineOn=true;
+  const C=$('#cine');C.innerHTML=cineHTML()+'<button class="cineskip" id="cineSkip">Skip intro ›</button>';C.style.display='block';C.className='';cineSkip=false;cineOn=true;
   const W=ms=>cineSkip?Promise.resolve():new Promise(r=>{const t=setTimeout(r,ms);const iv=setInterval(()=>{if(cineSkip){clearTimeout(t);clearInterval(iv);r()}},60);setTimeout(()=>clearInterval(iv),ms+50)});
   const cap=async(t,ms)=>{const c=$('#cap');c.classList.remove('on');await W(250);c.innerHTML=t;if(t)c.classList.add('on');if(ms)await W(ms)};
   const cur=$('#fcur'),rel=el=>{const a=el.getBoundingClientRect();return[a.left+a.width/2,a.top+a.height/2]};
@@ -1110,6 +1113,7 @@ async function runCine(){
   openApp();
 }
 addEventListener('keydown',e=>{if(cineOn&&e.key==='Escape')cineSkip=true});
+document.addEventListener('click',e=>{if(cineOn&&e.target.closest('#cineSkip'))cineSkip=true});
 
 /* ================= HOME ================= */
 MOD.home=(v)=>{
